@@ -1,6 +1,8 @@
-# Baker Street V3: Turbo Edition™
+# Baker Street
 
 **Code review with an evidence trail and a checked path to repair.**
+
+<img width="50%" height="50%" alt="final" src="https://github.com/user-attachments/assets/ac1e8dfd-f793-4f82-b1ef-6e1db9ecf574" />
 
 > *From the notebooks of John H. Watson, M.D.*
 >
