@@ -633,7 +633,8 @@ class FilerEndToEndTests(unittest.TestCase):
 
     def test_evidence_bytes_survive_line_ending_settings_and_attributes(self):
         self.env.update({'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.autocrlf', 'GIT_CONFIG_VALUE_0': 'true'})
-        (self.evidence / '.gitattributes').write_text('* text eol=lf\n')
+        (self.evidence / '.gitattributes').write_text('* text eol=lf\n*.enc working-tree-encoding=ISO-8859-1\n')
+        (self.evidence / 'probes' / 'cafe.enc').write_bytes('café\n'.encode('utf-8'))
         (self.evidence / 'probes' / 'crlf.txt').write_bytes(b'one\r\ntwo\r\n')
         self.report.write_bytes(b'# Moriarty\r\n\r\nWindows lines.\r\n')
         self.assertEqual(self.run_filer().returncode, 0)
@@ -641,6 +642,10 @@ class FilerEndToEndTests(unittest.TestCase):
                               'baker-street/pr-7:round-1/evidence/moriarty/probes/crlf.txt'],
                              check=True, capture_output=True).stdout
         self.assertEqual(out, b'one\r\ntwo\r\n')
+        cafe = subprocess.run(['git', '--git-dir', str(self.remote), 'show',
+                               'baker-street/pr-7:round-1/evidence/moriarty/probes/cafe.enc'],
+                              check=True, capture_output=True).stdout
+        self.assertEqual(cafe, 'café\n'.encode('utf-8'))
         r = self.run_filer()   # the documented recovery: the same command again
         self.assertEqual(r.returncode, 0, r.stderr)
 

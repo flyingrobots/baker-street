@@ -313,7 +313,7 @@ def archive(args, files, branch):
         git(tmp, 'config', 'core.autocrlf', 'false')
         git(tmp, 'config', 'core.safecrlf', 'false')
         (Path(tmp) / '.git' / 'info').mkdir(parents=True, exist_ok=True)
-        (Path(tmp) / '.git' / 'info' / 'attributes').write_text('* -text -filter -ident\n')
+        (Path(tmp) / '.git' / 'info' / 'attributes').write_text('* -text -filter -ident -working-tree-encoding\n')
         git(tmp, 'remote', 'add', 'origin', args.remote)
         for attempt in (1, 2):
             exists = git(tmp, 'ls-remote', '--heads', 'origin', branch).strip()
