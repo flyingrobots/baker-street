@@ -425,6 +425,26 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertIn('filed by a second filer', kept)
         self.assertIn('#### Round 2', kept)
 
+    def test_a_comment_created_by_an_overlapping_first_filing_is_not_doubled(self):
+        hook = Path(self.tmp.name) / 'first.py'
+        hook.write_text(textwrap.dedent('''\
+            import json, sys
+            store = sys.argv[1]
+            data = json.load(open(store))
+            body = '\\n'.join([%r, '## Baker Street: Moriarty', '', '**TL;DR.** Other.', '', %r, '## Changelog', '',
+                               %r, '| --- | --- | --- | --- | --- |',
+                               '| 2026-01-01 00:00 UTC | bbbbbbb | Round 1 moriarty report filed (other) | agent | review |'])
+            data['comments'].append({'id': data['next'], 'body': body, 'user': {'login': 'filer'},
+                                     'html_url': 'https://example.test/c/%%d' %% data['next']})
+            data['next'] += 1
+            json.dump(data, open(store, 'w'))
+        ''') % (file_report.marker('moriarty', 7), file_report.CHANGELOG_MARK, file_report.CHANGELOG_HEADER))
+        self.env['FAKE_GH_AFTER_LIST'] = str(hook)
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        [c] = self.comments()
+        self.assertEqual(len(file_report.parse_changelog(c['body'])), 2)
+
     def test_a_long_report_does_not_fill_the_report_comment(self):
         long_report = Path(self.tmp.name) / 'LONG.md'
         long_report.write_text('# Case\n\n' + 'y' * 60000 + '\n')

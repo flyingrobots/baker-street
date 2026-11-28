@@ -277,7 +277,10 @@ File two reports of one role in one round under distinct labels: Watson's first
 deposition with `--label first` and his recall with `--label repairs`, and a
 second report of any other role with its own label. The filer refuses to replace
 a filed report with different contents. If the push succeeded but the comment
-failed, run the same command again; an identical filing is accepted.
+failed, run the same command again; an identical filing is accepted. Run one
+filing at a time for a pull request: the filer reads a comment again before it
+edits it, but GitHub offers no conditional edit, so overlapping filings can still
+lose an amendment.
 
 The filer needs Git, an authenticated GitHub CLI, network access, and push
 access to the pull request's repository. Without push access, or without

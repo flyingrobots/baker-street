@@ -404,9 +404,12 @@ def post_comment(args, branch, files, existing, body):
     can still be lost; GitHub offers no conditional edit.)"""
     if existing:
         fresh = json.loads(gh('api', 'repos/%s/issues/comments/%d' % (args.repo, existing['id'])))
-        if fresh.get('body') != existing.get('body'):
-            args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
-            existing, body = build_comment(args, branch, files)
+        stale = fresh.get('body') != existing.get('body')
+    else:
+        stale = True   # another filing may have created the comment since it was looked for
+    if stale:
+        args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
+        existing, body = build_comment(args, branch, files)
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump({'body': body}, f)
     try:

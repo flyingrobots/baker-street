@@ -111,6 +111,10 @@ class PullRequestPostingRecheckTests(unittest.TestCase):
         self.assertIn('the case summary under `--role report`', self.section)
         self.assertIn('the full case file under `--role case`', self.section)
 
+    def test_filings_for_one_pull_request_run_one_at_a_time(self):
+        self.assertIn('Run one filing at a time for a pull request', self.section)
+        self.assertIn('GitHub offers no conditional edit', self.section)
+
     def test_the_source_copy_names_left_out_are_stated(self):
         self.assertIn('`.git`, `node_modules`, `copy`, `base-copy`, `tree-*` and `subject`', self.section)
 
