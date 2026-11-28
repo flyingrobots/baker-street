@@ -6,6 +6,7 @@ import sys
 import tokenize
 from collections.abc import Sequence
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 
 from verification.preference_exceptions import configured_exceptions, registry_records
@@ -17,6 +18,9 @@ from verification.preference_proofs import (
     strings,
 )
 from verification.preference_suppressions import source_exceptions
+
+# Parsed settings of the reviewed Ruff profile; comments are examined separately.
+RUFF_PROFILE_SHA256 = "cac0615e8c76a274e97b95b4effb5e96e9f598b73db46a641d2bbe4c60b89506"
 
 TYPE_PROFILE = {
     "extraPaths": [".."],
@@ -46,6 +50,13 @@ def check_type_profile(root: Path, sources: dict[str, str]) -> None:
         raise PreferenceCheckError("type_profile_settings")
 
 
+def check_lint_profile(profile: object) -> None:
+    """Require every reviewed setting, including source and diagnostic selection."""
+    canonical = json.dumps(profile, sort_keys=True, separators=(",", ":"))
+    if sha256(canonical.encode("utf-8")).hexdigest() != RUFF_PROFILE_SHA256:
+        raise PreferenceCheckError("lint_profile_settings")
+
+
 class Arguments(argparse.Namespace):
     """Declare the owned source root supplied to the repository-only command."""
 
@@ -72,9 +83,9 @@ def examine(root: Path) -> int:
         datetime.now(timezone.utc).date(),
     )
     config_source = read_text(root / "verification/install-ruff.toml")
-    configured = configured_exceptions(
-        tomllib.loads(config_source), config_source, sources, records
-    )
+    config = tomllib.loads(config_source)
+    check_lint_profile(config)
+    configured = configured_exceptions(config, config_source, sources, records)
     observed = source_exceptions(sources)
     if set(observed) & set(configured):
         raise PreferenceCheckError("duplicate_suppression_identity")

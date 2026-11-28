@@ -62,6 +62,13 @@ the repository-only preference admission primitives; review still decides whethe
 each exception is justified. The command requires Python 3.13 and is not installed
 with the skill.
 
+The complete parsed Ruff settings are bound to `RUFF_PROFILE_SHA256` in the
+admission command. This includes source selection, diagnostic selection and
+framework allowances; an exclusion cannot silently remove a file from the
+examination. The digest uses UTF-8 JSON with sorted keys and compact separators.
+Comments remain subject to the separate exception-correspondence check. Any
+settings amendment requires examination of the changed profile and its new digest.
+
 The locality trial limits each installation source and test file to 300 nonblank,
 non-comment physical lines, including docstrings. No locality exception is claimed;
 the target remains 200. The source-inventory trials prevent added installation

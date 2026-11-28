@@ -178,6 +178,33 @@ class InstallRegistryTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertIn("Installation exceptions refused:", result.stderr)
 
+    def test_lint_profile_cannot_omit_source_or_weaken_diagnostics(self) -> None:
+        """Effective exclusions and reduced selection must prevent admission."""
+        for before, after in (
+            ("[lint]\n", '[lint]\nexclude = ["scripts/install.py"]\n'),
+            (
+                'target-version = "py310"',
+                'exclude = ["scripts/install.py"]\ntarget-version = "py310"',
+            ),
+            (
+                'target-version = "py310"',
+                'extend-exclude = ["scripts/install.py"]\ntarget-version = "py310"',
+            ),
+            ('"N", "S", "BLE"', '"N", "BLE"'),
+            ('"scripts/install.py", ', ""),
+        ):
+            with self.subTest(after=after), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                fixture(root)
+                path = root / "verification/install-ruff.toml"
+                original = path.read_text(encoding="utf-8")
+                self.assertIn(before, original)
+                path.write_text(original.replace(before, after), encoding="utf-8")
+                result = admit(root)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("Installation exceptions refused:", result.stderr)
+
     def test_ci_invokes_the_registry_admission(self) -> None:
         """The installation job must run the gate whose refusal trials are maintained."""
         job = (
