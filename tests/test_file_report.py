@@ -347,6 +347,18 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn('forged row', ours['body'])
         self.assertIn('ignored a comment by intruder', r.stderr)
 
+    @unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root reads every file')
+    def test_an_unreadable_evidence_file_is_refused_not_a_traceback(self):
+        locked = self.evidence / 'probes' / 'locked.txt'
+        locked.write_text('hidden\n')
+        locked.chmod(0o000)
+        try:
+            r = self.run_filer()
+        finally:
+            locked.chmod(0o644)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assert_refused_before_writing(r, 'cannot be read')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

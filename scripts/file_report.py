@@ -164,7 +164,10 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
 
     def add(dst, src):
         problems.extend((dst, k, e) for k, e in scan(dst))
-        raw = src.read_bytes()
+        try:
+            raw = src.read_bytes()
+        except OSError as error:
+            raise Refused('refusing to archive: %s cannot be read (%s)' % (dst, error.strerror or error))
         try:
             text = raw.decode('utf-8')
         except UnicodeDecodeError:
@@ -203,7 +206,11 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
                 rel = src.relative_to(root).as_posix()
                 if src.resolve() == Path(report).resolve():
                     continue
-                if src.stat().st_size > max_bytes:
+                try:
+                    size = src.stat().st_size
+                except OSError as error:
+                    raise Refused('refusing to archive: %s cannot be read (%s)' % (rel, error.strerror or error))
+                if size > max_bytes:
                     skipped.append(rel)
                     continue
                 add('round-%d/evidence/%s%s/%s' % (round_, role, '-' + label if label else '', rel), src)
