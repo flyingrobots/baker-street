@@ -371,6 +371,19 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(c['body'].count(file_report.SECTIONS_START), 1)
         self.assertEqual(c['body'].count(file_report.SECTIONS_END), 1)
 
+    def test_a_report_quoting_another_roles_marker_does_not_capture_that_comment(self):
+        self.report.write_text('# Holmes\n\nThe report comment begins %s.\n' % file_report.marker('report', 7))
+        self.assertEqual(self.run_filer('--role', 'holmes', '--tldr', 'Holmes.').returncode, 0)
+        case = Path(self.tmp.name) / 'CASE.md'
+        case.write_text('Case summary; Holmes\'s comment begins %s.\n' % file_report.marker('holmes', 7))
+        r = self.run_filer('--role', 'report', '--tldr', 'Decision.', report=case)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        holmes, report = self.comments()
+        self.assertTrue(holmes['body'].startswith(file_report.marker('holmes', 7)))
+        self.assertIn('**TL;DR.** Holmes.', holmes['body'])
+        self.assertTrue(report['body'].startswith(file_report.marker('report', 7)))
+        self.assertIn('**TL;DR.** Decision.', report['body'])
+
     def test_a_long_report_does_not_fill_the_report_comment(self):
         long_report = Path(self.tmp.name) / 'LONG.md'
         long_report.write_text('# Case\n\n' + 'y' * 60000 + '\n')
