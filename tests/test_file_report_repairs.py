@@ -5,6 +5,7 @@ import io
 import json
 import os
 import unittest
+from urllib.parse import unquote, urlsplit
 
 import test_file_report as filer_fixtures
 from test_file_report import HEAD, ROOT, file_report
@@ -99,6 +100,27 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
         self.assertIn("round-1/evidence/moriarty/first/result.txt", report)
         self.assertIn("round-1/evidence/moriarty/second/result.txt", report)
         self.assertNotIn(str(self.fixture.evidence), report)
+
+    def test_projected_links_reach_archived_exhibits_from_reports_and_comments(self):
+        path = self.fixture.evidence / 'probes' / 'an exhibit (#1%).txt'
+        path.write_text('An identified exhibit.\n')
+        self.fixture.report.write_text('[The exhibit](<%s>)\n' % path)
+        result = self.fixture.run_filer('--label', 'second inquiry')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        archive = 'baker-street/pr-7:round-1/moriarty-second inquiry.md'
+        report = filer_fixtures.git('--git-dir', str(self.fixture.remote), 'show', archive)
+        for text in (report, self.fixture.comments()[0]['body']):
+            target = text.split('[The exhibit](<', 1)[1].split('>)', 1)[0]
+            url = urlsplit(target)
+            self.assertEqual((url.scheme, url.netloc), ('https', 'github.com'))
+            self.assertFalse(url.fragment)
+            self.assertNotIn(' ', target)
+            prefix = '/o/r/blob/baker-street/pr-7/'
+            self.assertTrue(url.path.startswith(prefix), target)
+            archived_path = unquote(url.path[len(prefix):])
+            contents = filer_fixtures.git('--git-dir', str(self.fixture.remote), 'show',
+                                        'baker-street/pr-7:' + archived_path)
+            self.assertEqual(contents, path.read_text())
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "A named-pipe capability is required")
     def test_an_explicitly_excluded_fifo_is_not_admitted_or_opened(self):

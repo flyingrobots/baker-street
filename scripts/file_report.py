@@ -232,9 +232,10 @@ def regular(path):
         return True   # an unreadable entry is refused, with its reason, where it is read
 
 
-def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
+def collect(report, evidence, role, round_, label, home, excludes, max_bytes, archive_base=None):
     """The files to archive, redacted and scanned: {archive path: bytes}, and the files left out."""
     files, skipped, problems, redactions = {}, [], [], {}
+    sources = {}
     evidence_prefix = 'round-%d/evidence/%s%s/' % (round_, role, '-' + label if label else '')
     local_prefixes = sorted({str(Path(evidence).absolute()) + '/', str(Path(evidence).resolve()) + '/'},
                             key=len, reverse=True) if evidence else []
@@ -253,16 +254,8 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
             # Compressed, binary or UTF-16 bytes hide their text from the scan: refuse rather than guess.
             problems.append((dst, 'not UTF-8 text', 'cannot be examined for credentials or private paths'))
             return
-        projected = 0
-        for prefix in local_prefixes:
-            projected += text.count(prefix)
-            text = text.replace(prefix, evidence_prefix)
-        text, count = redact_counted(text, home)
-        count += projected
-        if count:
-            redactions[dst] = count
-        problems.extend((dst, k, e) for k, e in scan(text))
-        files[dst] = text.encode('utf-8')
+        sources[dst] = src
+        files[dst] = raw
 
     for given, what in ((report, 'report'), (evidence, 'evidence directory')):
         if given and Path(given).is_symlink():
@@ -312,6 +305,26 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
                     skipped.append(rel)
                     continue
                 add('round-%d/evidence/%s%s/%s' % (round_, role, '-' + label if label else '', rel), src)
+    destinations = {}
+    if archive_base:
+        for dst, src in sources.items():
+            if dst.startswith(evidence_prefix):
+                for path in (src.absolute(), src.resolve()):
+                    destinations[str(path)] = archive_base + quote(dst)
+    for dst, raw in files.items():
+        text, projected = raw.decode('utf-8'), 0
+        for path in sorted(destinations, key=len, reverse=True):
+            projected += text.count(path)
+            text = text.replace(path, destinations[path])
+        for prefix in local_prefixes:
+            projected += text.count(prefix)
+            text = text.replace(prefix, evidence_prefix)
+        text, count = redact_counted(text, home)
+        count += projected
+        if count:
+            redactions[dst] = count
+        problems.extend((dst, k, e) for k, e in scan(text))
+        files[dst] = text.encode('utf-8')
     if skipped:
         omissions = archive_path(round_, role, label).removesuffix('.md') + '.omissions.json'
         names = [masked(redact(name, home)) for name in skipped]
@@ -555,7 +568,8 @@ def main(argv=None):
     try:
         clean_metadata(args, os.environ.get('HOME', ''))
         files, skipped, args.redactions = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
-                                 os.environ.get('HOME', ''), args.exclude, args.max_file_bytes)
+                                 os.environ.get('HOME', ''), args.exclude, args.max_file_bytes,
+                                 'https://github.com/%s/blob/%s/' % (args.repo, branch))
     except Refused as e:
         say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
