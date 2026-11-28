@@ -12,6 +12,7 @@ It fails closed: a credential pattern or an unredacted home path stops it before
 import argparse
 from datetime import datetime, timezone
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -429,6 +430,15 @@ def build_comment(args, branch, files):
         # Only the filer's own marker locates the Changelog; a heading or table quoted in a report cannot.
         raise RuntimeError('the existing %s comment has lost its Changelog marker (%s); restore the marker and the table '
                            'beneath it by hand before filing, or its earlier rows would be lost' % (args.role, CHANGELOG_MARK))
+    identity = json.dumps([args.repo, args.pr, args.role, args.round, args.label, args.head,
+                           args.tldr, args.who, args.why,
+                           sorted((name, hashlib.sha256(data).hexdigest()) for name, data in files.items())],
+                          ensure_ascii=True, separators=(',', ':'))
+    filing_mark = '<!-- baker-street:filing:%s -->' % hashlib.sha256(identity.encode('utf-8')).hexdigest()
+    past_marks = re.findall(r'^<!-- baker-street:filing:[0-9a-f]{64} -->$',
+                           existing['body'] if existing else '', re.MULTILINE)
+    if filing_mark in past_marks:
+        return existing, existing['body']
     roles = ('report',) + ARCHIVE_ROLES if args.role == 'report' else (args.role,)
     pattern = re.compile(r'^round-(\d+)/(?:%s)(?:-[^/]*)?\.md$' % '|'.join(map(re.escape, roles)))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},
@@ -442,6 +452,9 @@ def build_comment(args, branch, files):
                           sections=(earlier_sections(existing['body']) if existing else '') if args.role == 'report' else None,
                           heading='Round %d%s, filed %s for `%s`' % (args.round, ' (%s)' % args.label if args.label else '',
                                                                    row[0], args.head[:7]))
+    body += '\n' + '\n'.join(past_marks + [filing_mark]) + '\n'
+    if not fits(body):
+        raise RuntimeError('the comment has no room for the filing receipt; nothing was filed')
     return existing, body
 
 

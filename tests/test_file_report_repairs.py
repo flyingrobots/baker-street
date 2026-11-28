@@ -58,3 +58,18 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
         self.assertIn(name, self.fixture.branch_files())
         document = json.loads(filer_fixtures.git("--git-dir", str(self.fixture.remote), "show", "baker-street/pr-7:" + name))
         self.assertEqual(document, {"max_file_bytes": 16, "omitted": ["oversized.log"]})
+
+    def test_retry_after_a_lost_acknowledgement_preserves_one_history_entry(self):
+        self.fixture.gh.write_text(filer_fixtures.FAKE_GH +
+            "\nif method in ('POST', 'PATCH') and os.environ.get('LOSE_ACK'):\n"
+            "    sys.exit('acknowledgement lost after saving')\n")
+        for role in ("moriarty", "report"):
+            with self.subTest(role=role):
+                self.fixture.env["LOSE_ACK"] = "1"
+                lost = self.fixture.run_filer("--role", role)
+                self.assertEqual(lost.returncode, 2, lost.stdout + lost.stderr)
+                before = self.fixture.comments()
+                del self.fixture.env["LOSE_ACK"]
+                retry = self.fixture.run_filer("--role", role)
+                self.assertEqual(retry.returncode, 0, retry.stderr)
+                self.assertEqual(self.fixture.comments(), before)
