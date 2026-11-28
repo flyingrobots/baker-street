@@ -157,7 +157,7 @@ class InstallAdmissionTests(unittest.TestCase):
             *ROOT.glob("tests/*install*.py"),
             ROOT / "scripts/release_payload.py",
             ROOT / "verification/check_install_coverage.py",
-            ROOT / "verification/check_install_coverage.py",
+            ROOT / "verification/check_install_exceptions.py",
         }
         for path in sorted(paths):
             lines = path.read_text(encoding="utf-8").splitlines()
