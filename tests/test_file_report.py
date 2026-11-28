@@ -88,6 +88,11 @@ class FilerUnitTests(unittest.TestCase):
                 self.assertTrue(file_report.scan(text))
         self.assertEqual(file_report.scan('the /rooted tree and npm_test and glpat- docs'), [])
 
+    def test_temp_redaction_leaves_urls_and_home_relative_paths_alone(self):
+        text = 'see https://example.test/tmp/page and ~/tmp/notes; ran in /private/tmp/run-1/x'
+        self.assertEqual(file_report.redact(text, home='/Users/someone'),
+                         'see https://example.test/tmp/page and ~/tmp/notes; ran in $TMPDIR/…')
+
     def test_archive_paths(self):
         self.assertEqual(file_report.archive_path(3, 'moriarty'), 'round-3/moriarty.md')
         self.assertEqual(file_report.archive_path(1, 'watson', 'first'), 'round-1/watson-first.md')
@@ -180,6 +185,7 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn('/Users/someone', archived)
         log = git('--git-dir', str(self.remote), 'log', '-1', '--format=%B', 'baker-street/pr-7')
         self.assertIn('o/r#7', log)
+        self.assertIn('Redacted:\n- round-1/moriarty.md: 1 machine path', log)
         self.assertIn('Agent-Tool: test', log)
         [c] = self.comments()
         self.assertTrue(c['body'].startswith(file_report.marker('moriarty', 7)))

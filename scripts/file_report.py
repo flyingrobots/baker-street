@@ -49,19 +49,26 @@ PRIVATE_PATHS = [
     ('home path', re.compile(r'\b[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s`\'"]+')),
     ('home path', re.compile(r'-(?:Users|home)-[A-Za-z0-9._]+-')),
 ]
-TEMP = re.compile(r'(?:/private)?/(?:tmp|var/folders)/[^\s`\'")\]]*')
+# Not inside a URL or a longer path such as ~/tmp: only an absolute temporary path is machine-specific.
+TEMP = re.compile(r'(?<![\w.~:/-])(?:/private)?/(?:tmp|var/folders)/[^\s`\'")\]]*')
 
 
 class Refused(Exception):
     """A check failed; nothing was written."""
 
 
-def redact(text, home):
-    """Machine paths become `~/` and `$TMPDIR/…`."""
+def redact_counted(text, home):
+    """Machine paths become `~` and `$TMPDIR/…`; returns the text and how many paths were replaced."""
     home = (home or '').rstrip('/')
+    n = 0
     if home:
-        text = re.sub(re.escape(home) + r'(?![\w.-]*[\w-])', '~', text)
-    return TEMP.sub('$TMPDIR/…', text)
+        text, n = re.subn(re.escape(home) + r'(?![\w.-]*[\w-])', '~', text)
+    text, m = TEMP.subn('$TMPDIR/…', text)
+    return text, n + m
+
+
+def redact(text, home):
+    return redact_counted(text, home)[0]
 
 
 def scan(text):
@@ -173,7 +180,7 @@ def git(cwd, *args):
 
 def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
     """The files to archive, redacted and scanned: {archive path: bytes}, and the files left out."""
-    files, skipped, problems = {}, [], []
+    files, skipped, problems, redactions = {}, [], [], {}
 
     def add(dst, src):
         problems.extend((dst, k, e) for k, e in scan(dst))
@@ -189,7 +196,9 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
             # Compressed, binary or UTF-16 bytes hide their text from the scan: refuse rather than guess.
             problems.append((dst, 'not UTF-8 text', 'cannot be examined for credentials or private paths'))
             return
-        text = redact(text, home)
+        text, count = redact_counted(text, home)
+        if count:
+            redactions[dst] = count
         problems.extend((dst, k, e) for k, e in scan(text))
         files[dst] = text.encode('utf-8')
 
@@ -232,7 +241,7 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
     if problems:
         lines = ['%s: %s (%s)' % p for p in problems]
         raise Refused('refusing to archive: a credential or private path was found\n' + '\n'.join(lines))
-    return files, skipped
+    return files, skipped, redactions
 
 
 def render_index(repo, pr, paths):
@@ -254,6 +263,9 @@ def commit_message(args, files):
     return '\n'.join(
         ['Baker Street round %d: %s report for %s#%d' % (args.round, args.role, args.repo, args.pr), '',
          'Reviewed head %s.' % args.head, 'Files:'] + ['- ' + p for p in sorted(files)]
+        + (['', 'Redacted:'] + ['- %s: %d machine path%s' % (p, n, '' if n == 1 else 's')
+                               for p, n in sorted(getattr(args, 'redactions', {}).items())]
+           if getattr(args, 'redactions', None) else [])
         + ([''] + args.trailer if args.trailer else []))
 
 
@@ -406,7 +418,7 @@ def main(argv=None):
     branch = 'baker-street/pr-%d' % args.pr
     try:
         clean_metadata(args, os.environ.get('HOME', ''))
-        files, skipped = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
+        files, skipped, args.redactions = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
                                  os.environ.get('HOME', ''), args.exclude, args.max_file_bytes)
     except Refused as e:
         print('file_report: %s' % e, file=sys.stderr)
