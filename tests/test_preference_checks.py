@@ -3,7 +3,8 @@
 import json
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from unittest.mock import patch
 
 from preference_proof_fixtures import fixture, proof
 
@@ -18,6 +19,19 @@ from verification.preference_proofs import PreferenceCheckError
 
 class PreferenceCheckTests(unittest.TestCase):
     """Examine the named admission obligations with fixed independent inputs."""
+
+    def test_source_inventory_accepts_windows_relative_paths(self) -> None:
+        """Manifest keys use forward slashes regardless of the host path flavour."""
+        original = Path.relative_to
+
+        def windows_relative(path: Path, other: Path) -> PureWindowsPath:
+            return PureWindowsPath(*original(path, other).parts)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture(root)
+            with patch.object(Path, "relative_to", windows_relative):
+                check_source_inventory(root)
 
     def test_real_producer_projection_preserves_the_coverage_schema(self) -> None:
         """Retained real producer keys catch a mistaken hand-built count field."""

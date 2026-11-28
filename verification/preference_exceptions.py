@@ -139,7 +139,7 @@ def check_exceptions(root: Path, registry: object, config: object, today: date) 
         )
         if (root / name).exists()
     )
-    sources = {str(path.relative_to(root)): read_text(path) for path in paths}
+    sources = {path.relative_to(root).as_posix(): read_text(path) for path in paths}
     records = registry_records(registry, sources, today)
     observed = source_exceptions(sources)
     configured = configured_exceptions(

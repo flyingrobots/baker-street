@@ -2,7 +2,8 @@
 
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from unittest.mock import patch
 
 from preference_proof_fixtures import SOURCE, TODAY, exception, fixture, registry
 
@@ -13,6 +14,21 @@ from verification.preference_suppressions import definitions, source_exceptions
 
 class PreferenceCheckTests(unittest.TestCase):
     """Examine the named admission obligations with fixed independent inputs."""
+
+    def test_exception_inventory_accepts_windows_relative_paths(self) -> None:
+        """Registry names remain portable across filesystem path flavours."""
+        original = Path.relative_to
+
+        def windows_relative(path: Path, other: Path) -> PureWindowsPath:
+            return PureWindowsPath(*original(path, other).parts)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture(root)
+            with patch.object(Path, "relative_to", windows_relative):
+                self.assertEqual(
+                    check_exceptions(root, registry(), {"lint": {}}, TODAY), 1
+                )
 
     def test_suppression_requires_the_prescribed_preceding_comment(self) -> None:
         """A factual reason uses the recorded grammar at the immediately prior line."""

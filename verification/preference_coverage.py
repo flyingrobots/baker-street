@@ -73,12 +73,13 @@ def check_coverage(document: object) -> dict[str, dict[str, int]]:
 def check_source_inventory(root: Path) -> None:
     """Require the same complete source inventory that the report must measure."""
     actual = {
-        str(path.relative_to(root)) for path in root.glob("scripts/preference_*.py")
+        path.relative_to(root).as_posix()
+        for path in root.glob("scripts/preference_*.py")
     }
     if (root / "scripts/prepare_header.py").is_file():
         actual.add("scripts/prepare_header.py")
     checker = {
-        str(path.relative_to(root))
+        path.relative_to(root).as_posix()
         for path in root.glob("verification/preference_*.py")
     }
     if (root / CHECKER_FILE).is_file():
