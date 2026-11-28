@@ -315,7 +315,7 @@ def build_comment(args, branch, files):
     login = json.loads(gh('api', 'user')).get('login')
     for page in json_values(gh('api', '--paginate', 'repos/%s/issues/%d/comments' % (args.repo, args.pr))):
         for comment in page if isinstance(page, list) else [page]:
-            if not comment.get('body', '').startswith(marker(args.role, args.pr)):
+            if marker(args.role, args.pr) not in comment.get('body', ''):   # anywhere: a hand edit may precede it
                 continue
             author = (comment.get('user') or {}).get('login')
             if author == login:

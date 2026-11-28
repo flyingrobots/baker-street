@@ -461,6 +461,14 @@ class FilerEndToEndTests(unittest.TestCase):
         [c] = self.comments()
         self.assertIn('Earlier reports:\n- none', c['body'])
 
+    def test_an_edit_above_the_marker_does_not_cause_a_second_comment(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        data = json.loads(self.store.read_text())
+        data['comments'][0]['body'] = 'A note added by hand.\n\n' + data['comments'][0]['body']
+        self.store.write_text(json.dumps(data))
+        self.assertEqual(self.run_filer(round_=2).returncode, 0)
+        self.assertEqual(len(self.comments()), 1)
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
