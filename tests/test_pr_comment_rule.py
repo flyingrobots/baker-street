@@ -115,6 +115,11 @@ class PullRequestPostingRecheckTests(unittest.TestCase):
         self.assertIn('Run one filing at a time for a pull request', self.section)
         self.assertIn('GitHub offers no conditional edit', self.section)
 
+    def test_the_install_guide_names_the_commit_identity(self):
+        install = words('docs/INSTALL.md')
+        self.assertIn('`user.name` and `user.email`', install)
+        self.assertIn('that identity is published with the branch', install)
+
     def test_the_source_copy_names_left_out_are_stated(self):
         self.assertIn('`.git`, `node_modules`, `copy`, `base-copy`, `tree-*` and `subject`', self.section)
 
