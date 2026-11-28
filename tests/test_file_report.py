@@ -797,6 +797,14 @@ class FilerEndToEndTests(unittest.TestCase):
                                     '--who', 'agent', '--why', 'review', '--dry-run'], env=self.env, capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_a_failed_preview_does_not_repeat_a_credential(self):
+        token = 'ghp_' + 'P7v' * 12
+        self.env['FAKE_GH_FAIL'] = 'HTTP 401: bad credentials ' + token
+        r = self.run_filer('--dry-run')
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('cannot preview the comment', r.stderr)
+        self.assertNotIn(token, r.stdout + r.stderr)
+
     def test_a_credential_in_the_repository_name_stops_the_filer(self):
         token = 'ghp_' + 'R3p' * 12
         r = subprocess.run([sys.executable, str(SCRIPT), '--repo', 'o/' + token, '--pr', '7', '--remote', str(self.remote),
