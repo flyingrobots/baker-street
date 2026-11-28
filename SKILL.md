@@ -266,7 +266,8 @@ out with `--exclude`). It builds the role's comment first, commits the report an
 its evidence to the evidence branch without force, then creates or edits the
 comment. It edits only a comment written by the filing account, and refuses before
 pushing when another account's comment carries the role's marker; a maintainer must
-hide or delete that comment first. Archive-only roles
+delete that comment or edit out its marker first. File all of a review's reports
+from one account. Archive-only roles
 (`checker`, `blind_pass` and `case`) are committed without a comment; the front
 office files its report comment with role `report`. File the round's `checker`,
 `blind_pass` and `case` reports before its `report`, so the report comment links

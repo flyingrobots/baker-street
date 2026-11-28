@@ -100,6 +100,13 @@ class PullRequestPostingRecheckTests(unittest.TestCase):
 
     def test_a_foreign_marked_comment_stops_the_filing(self):
         self.assertIn("refuses before pushing when another account's comment carries the role's marker", self.section)
+        self.assertIn('a maintainer must delete that comment or edit out its marker', self.section)
+        self.assertNotIn('hide or delete that comment', self.section)
+        self.assertIn("File all of a review's reports from one account", self.section)
+
+    def test_the_charter_authorizes_the_hand_route(self):
+        charter = words('references/charter.md')
+        self.assertIn('or, without push access, the same comments posted by hand', charter)
 
     def test_the_manual_route_keeps_one_comment_per_role_within_the_limit(self):
         self.assertIn('post the same comments by hand: one report comment and one comment for each testifying role', self.section)

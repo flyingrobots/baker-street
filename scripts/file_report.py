@@ -381,7 +381,7 @@ def build_comment(args, branch, files):
     if foreign:
         # Posting beside it would leave two role comments; editing it would trust another hand. Ask a maintainer.
         raise RuntimeError('another account\'s comment carries the %s marker: %s; nothing was filed. Have a maintainer '
-                           'hide or delete it, or remove the marker, then file again' % (args.role, ', '.join(foreign)))
+                           'delete it or edit out its marker (a hidden comment is still listed), then file again' % (args.role, ', '.join(foreign)))
     roles = ('report',) + ARCHIVE_ROLES if args.role == 'report' else (args.role,)
     pattern = re.compile(r'^round-(\d+)/(?:%s)(?:-[^/]*)?\.md$' % '|'.join(map(re.escape, roles)))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},

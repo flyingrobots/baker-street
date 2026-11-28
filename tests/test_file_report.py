@@ -504,6 +504,8 @@ class FilerEndToEndTests(unittest.TestCase):
         r = self.run_filer()
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn('intruder', r.stderr)
+        self.assertIn('delete it or edit out its marker', r.stderr)
+        self.assertNotIn('hide', r.stderr)
         self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
         [only] = self.comments()
         self.assertEqual(only['body'], forged)   # neither edited nor joined by a second role comment
