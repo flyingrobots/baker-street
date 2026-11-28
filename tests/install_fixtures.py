@@ -20,6 +20,7 @@ def command(
         if key not in {"PYTHONPATH", "PYTHONHOME", "BAKER_STREET_DESTINATION"}
     }
     environment.update(overrides or {})
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
     # policy-exception: INSTALL-FIXTURE-COMMAND -- Fixed commands and owned fixture paths.
     return subprocess.run(  # noqa: S603
         arguments,

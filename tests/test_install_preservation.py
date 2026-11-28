@@ -1,10 +1,12 @@
 """Preserve existing bytes and truthful failure during installation refusals."""
 
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from install_fixtures import ROOT, command, inventory, source_copy
 
@@ -70,6 +72,7 @@ class InstallPreservationTests(unittest.TestCase):
                     self.assertFalse(json.loads(result.stderr)["retained_destination"])
                     self.assertEqual(before, inventory(base))
 
+    @patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": ""})
     def test_missing_source_is_refused_before_destination_parents_are_created(
         self,
     ) -> None:
