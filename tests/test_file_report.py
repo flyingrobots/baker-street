@@ -706,6 +706,26 @@ class FilerEndToEndTests(unittest.TestCase):
         self.evidence = linked_evidence
         self.assert_refused_before_writing(self.run_filer(), 'symlink')
 
+    def test_a_comment_whose_changelog_heading_was_removed_is_refused(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        data = json.loads(self.store.read_text())
+        body = data['comments'][0]['body']
+        data['comments'][0]['body'] = body.replace(file_report.CHANGELOG_MARK + '\n', '').replace('## Changelog\n', '')
+        self.store.write_text(json.dumps(data))
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('Changelog', r.stderr)
+        self.assertNotIn('round-2/moriarty.md', self.branch_files())
+
+    def test_a_comment_whose_whole_changelog_was_removed_is_refused(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        data = json.loads(self.store.read_text())
+        data['comments'][0]['body'] = data['comments'][0]['body'].split(file_report.CHANGELOG_MARK)[0]
+        self.store.write_text(json.dumps(data))
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('Changelog', r.stderr)
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
