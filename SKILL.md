@@ -237,6 +237,29 @@ reports actually produced in separate `<details>` sections, using the public
 report form in records. Preserve corrections and redactions; do not invent
 absent testimony or publish private evidence. Publish only as authorized.
 
+Post exactly one Baker Street comment per pull request. Find it before
+posting; when it exists, edit it in place and never post a second one. Unless
+separate testimony comments are explicitly requested, the reports above live
+in that comment's `<details>` sections. Each reassessment, repair or decision
+appends a dated update section below the earlier ones, which stay as written.
+The comment opens with a **TL;DR**: a few lines giving the current verdict,
+open findings and what is needed next. Rewrite the TL;DR on every edit so it
+always describes the latest state.
+
+The comment always ends with a **Changelog** section, a table with one row per
+edit, oldest first, and a row appended on every edit:
+
+```markdown
+## Changelog
+
+| Timestamp | HEAD SHA | What changed? | Who did it? | Why? |
+| --- | --- | --- | --- | --- |
+| 2026-11-27 21:04 UTC | `be95805` | First case posted | Claude (Opus 5.5) | Review requested |
+```
+
+Timestamps are UTC; the HEAD SHA is the pull request's head commit the edit
+assessed; "Who did it?" names the agent and model, or the person.
+
 ## 6. Carry out chartered work
 
 Follow the charter for case branches, posting, implementation, and publication.
