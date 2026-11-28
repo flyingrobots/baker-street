@@ -257,6 +257,15 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(show('round-1/evidence/moriarty-first/probes/result.txt'), 'first findings\n')
         self.assertEqual(show('round-1/evidence/moriarty-repairs/probes/result.txt'), 'repaired findings\n')
 
+    def test_a_label_with_a_space_is_listed_whole(self):
+        self.assertEqual(self.run_filer('--label', 'first pass').returncode, 0)
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        [c] = self.comments()
+        self.assertIn('round-1/moriarty-first%20pass.md)', c['body'])
+        index = git('--git-dir', str(self.remote), 'show', 'baker-street/pr-7:README.md')
+        self.assertIn('[moriarty-first pass](round-1/moriarty-first%20pass.md)', index)
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

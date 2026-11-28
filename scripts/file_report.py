@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
 
 COMMENT_LIMIT = 65536
 COMMENT_ROLES = ('holmes', 'watson', 'moriarty', 'report')
@@ -187,7 +188,7 @@ def render_index(repo, pr, paths):
              'branch shares no history with the default branch and is never merged. Written by `scripts/file_report.py`.',
              '', '| Round | Reports |', '| --- | --- |']
     for r in sorted(rounds):
-        lines.append('| %d | %s |' % (r, ', '.join('[%s](%s)' % (Path(p).stem, p) for p in rounds[r])))
+        lines.append('| %d | %s |' % (r, ', '.join('[%s](%s)' % (Path(p).stem, quote(p)) for p in rounds[r])))
     return '\n'.join(lines) + '\n'
 
 
@@ -207,7 +208,7 @@ def archive(args, files, branch):
                 target = Path(tmp) / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
-            tracked = git(tmp, 'ls-files').split() if exists else []
+            tracked = [p for p in git(tmp, 'ls-files', '-z').split('\0') if p] if exists else []
             (Path(tmp) / 'README.md').write_text(render_index(args.repo, args.pr, set(tracked) | set(files)))
             git(tmp, 'add', '-A')
             if not git(tmp, 'status', '--porcelain').strip():
@@ -242,8 +243,8 @@ def update_comment(args, branch, files):
     row = (datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), args.head[:7],
            'Round %d %s report filed%s' % (args.round, args.role, ' (%s)' % args.label if args.label else ''),
            args.who, args.why)
-    body = render_comment(args.role, args.repo, args.pr, args.tldr, files[current].decode('utf-8'), base + current,
-                          [(p.split('/')[0].replace('-', ' ').capitalize() + ': ' + Path(p).stem, base + p) for p in earlier],
+    body = render_comment(args.role, args.repo, args.pr, args.tldr, files[current].decode('utf-8'), base + quote(current),
+                          [(p.split('/')[0].replace('-', ' ').capitalize() + ': ' + Path(p).stem, base + quote(p)) for p in earlier],
                           parse_changelog(existing['body']) if existing else [], row)
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump({'body': body}, f)
@@ -331,7 +332,7 @@ def main(argv=None):
             with tempfile.TemporaryDirectory() as tmp:
                 git(tmp, 'init', '-q')
                 git(tmp, 'fetch', '-q', args.remote, 'refs/heads/%s' % branch)
-                args.branch_files = git(tmp, 'ls-tree', '-r', '--name-only', 'FETCH_HEAD').split()
+                args.branch_files = [p for p in git(tmp, 'ls-tree', '-r', '-z', '--name-only', 'FETCH_HEAD').split('\0') if p]
             print('comment: ' + update_comment(args, branch, files))
     except RuntimeError as e:
         print('file_report: %s' % e, file=sys.stderr)
