@@ -1,7 +1,9 @@
 """Keep linked-worktree fixture mutations within their owned Git authority."""
 
 import hashlib
+import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +24,26 @@ def inventory(root: Path) -> dict[str, str]:
 
 class PreferenceFixtureCustodyTests(unittest.TestCase):
     """Actual inherited Git routing must grant no authority over another fixture."""
+
+    def test_header_trials_skip_the_pipe_when_mkfifo_is_unavailable(self) -> None:
+        """Platform admission must precede construction of the pipe fixture."""
+        program = (
+            "import json, os, unittest; os.__dict__.pop('mkfifo', None); "
+            "suite = unittest.defaultTestLoader.discover('tests', pattern='test_preference_header.py'); "
+            "result = unittest.TestResult(); suite.run(result); "
+            "print(json.dumps({'errors': len(result.errors), 'failures': len(result.failures), "
+            "'skipped': len(result.skipped)}))"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            code, output, errors = command(
+                [sys.executable, "-c", program],
+                Path(__file__).resolve().parents[1],
+                Path(temporary) / "platform",
+            )
+            self.assertEqual(code, 0, errors.decode())
+            self.assertEqual(
+                json.loads(output), {"errors": 0, "failures": 0, "skipped": 1}
+            )
 
     def test_linked_fixture_preserves_a_selected_operator_repository(self) -> None:
         """The linked-worktree commands preserve the selected operator's papers."""

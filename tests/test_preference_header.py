@@ -290,6 +290,7 @@ class PreferenceHeaderTests(unittest.TestCase):
             else:
                 os.environ["PATH"] = original
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "Requires POSIX named pipes")
     def test_stalled_git_inquiry_is_terminated_at_its_deadline(self) -> None:
         """A real Git process blocked on its config pipe cannot stall preparation."""
         with tempfile.TemporaryDirectory() as temporary:
