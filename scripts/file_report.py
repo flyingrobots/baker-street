@@ -35,12 +35,19 @@ SECTIONS_END = '<!-- baker-street:sections-end -->'
 CREDENTIALS = [
     ('GitHub token', re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})')),
     ('AWS access key', re.compile(r'\bAKIA[0-9A-Z]{16}\b')),
-    ('private key', re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----')),
+    ('private key', re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----')),
+    ('GitLab token', re.compile(r'\bglpat-[A-Za-z0-9_-]{20,}')),
+    ('npm token', re.compile(r'\bnpm_[A-Za-z0-9]{36}\b')),
+    ('Google API key', re.compile(r'\bAIza[0-9A-Za-z_-]{35}\b')),
     ('Slack token', re.compile(r'\bxox[abprs]-[A-Za-z0-9-]{10,}')),
     ('API key', re.compile(r'\bsk-[A-Za-z0-9_-]{20,}')),
 ]
 PRIVATE_PATHS = [
     ('home path', re.compile(r'/(?:Users|home)/[^/\s`\'"]+')),
+    ('home path', re.compile(r'\\/(?:Users|home)\\/[^/\\\s`\'"]+')),
+    ('home path', re.compile(r'(?<![\w.~-])/root(?=/|$|[^\w.-])')),
+    ('home path', re.compile(r'\b[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s`\'"]+')),
+    ('home path', re.compile(r'-(?:Users|home)-[A-Za-z0-9._]+-')),
 ]
 TEMP = re.compile(r'(?:/private)?/(?:tmp|var/folders)/[^\s`\'")\]]*')
 

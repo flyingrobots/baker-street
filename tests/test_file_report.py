@@ -75,6 +75,19 @@ class FilerUnitTests(unittest.TestCase):
         self.assertTrue(file_report.scan('HOME=/home/alice'))
         self.assertTrue(file_report.scan('in /Users/alice'))
 
+    def test_scan_names_the_further_credential_and_path_shapes(self):
+        for text in ('-----BEGIN PGP PRIVATE KEY BLOCK-----',
+                     'glpat-' + 'a' * 20,
+                     'npm_' + 'A' * 36,
+                     'AIza' + 'B' * 35,
+                     'cd /root/secrets',
+                     '{"path": "\\/Users\\/alice\\/x"}',
+                     'C:\\Users\\alice\\notes.txt',
+                     '~/.claude/projects/-Users-alice-git-x/log'):
+            with self.subTest(text=text):
+                self.assertTrue(file_report.scan(text))
+        self.assertEqual(file_report.scan('the /rooted tree and npm_test and glpat- docs'), [])
+
     def test_archive_paths(self):
         self.assertEqual(file_report.archive_path(3, 'moriarty'), 'round-3/moriarty.md')
         self.assertEqual(file_report.archive_path(1, 'watson', 'first'), 'round-1/watson-first.md')
