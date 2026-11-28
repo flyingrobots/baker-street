@@ -88,6 +88,13 @@ class FilerUnitTests(unittest.TestCase):
         self.assertLess(body2.index('**TL;DR.**'), body2.index('Report two.'))
         self.assertLess(body2.index('Report two.'), body2.index('## Changelog'))
 
+    def test_a_changelog_inside_the_report_is_not_taken_for_the_comments_own(self):
+        report = 'Findings.\n\n## Changelog\n\n| Date | Note | A | B | C |\n| --- | --- | --- | --- | --- |\n| x | y | z | w | v |\n'
+        row = ('2026-01-01 00:00 UTC', 'aaaaaaa', 'Round 1 filed', 'agent', 'review')
+        body = file_report.render_comment(role='holmes', repo='o/r', pr=7, tldr='T.', report=report,
+                                          report_url='u', earlier=[], rows=[], row=row)
+        self.assertEqual(file_report.parse_changelog(body), [row])
+
     def test_a_report_too_long_for_a_comment_is_linked_not_inlined(self):
         body = file_report.render_comment(
             role='moriarty', repo='o/r', pr=7, tldr='Long.', report='x' * 70000, report_url='u',

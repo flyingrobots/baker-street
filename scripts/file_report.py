@@ -28,6 +28,7 @@ TITLES = {'holmes': 'Holmes', 'watson': 'Watson', 'moriarty': 'Moriarty', 'repor
 EXCLUDES = ('.git', 'node_modules', 'copy', 'base-copy', 'tree-*', 'subject')
 FULL_ID = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
 CHANGELOG_HEADER = '| Timestamp | HEAD SHA | What changed? | Who did it? | Why? |'
+CHANGELOG_MARK = '<!-- baker-street:changelog -->'
 CREDENTIALS = [
     ('GitHub token', re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})')),
     ('AWS access key', re.compile(r'\bAKIA[0-9A-Z]{16}\b')),
@@ -72,13 +73,22 @@ def marker(role, pr):
 
 
 def parse_changelog(body):
-    """The Changelog table's rows, oldest first, as tuples of cells."""
-    if '## Changelog' not in body:
+    """The managed Changelog table's rows, oldest first, as tuples of cells.
+
+    The managed table is the last one under CHANGELOG_MARK (or, in a comment written before the mark, the last
+    `## Changelog`), and only the rows beneath its own header are read, so a table quoted in a report is ignored.
+    """
+    anchor = CHANGELOG_MARK if CHANGELOG_MARK in body else '## Changelog'
+    if anchor not in body:
+        return []
+    lines = [line.strip() for line in body.rsplit(anchor, 1)[1].splitlines()]
+    if CHANGELOG_HEADER not in lines:
         return []
     rows = []
-    for line in body.split('## Changelog', 1)[1].splitlines():
-        line = line.strip()
-        if not line.startswith('|') or line == CHANGELOG_HEADER or set(line) <= set('|- '):
+    for line in lines[lines.index(CHANGELOG_HEADER) + 1:]:
+        if not line.startswith('|'):
+            break
+        if set(line) <= set('|- '):
             continue
         rows.append(tuple(cell.strip() for cell in line.strip('|').split('|')))
     return rows
@@ -87,7 +97,7 @@ def parse_changelog(body):
 def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row):
     title = 'Baker Street: ' + TITLES.get(role, role)
     links = '\n'.join('- [%s](%s)' % pair for pair in earlier) or '- none'
-    changelog = '\n'.join(['## Changelog', '', CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
+    changelog = '\n'.join([CHANGELOG_MARK, '## Changelog', '', CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
                           + ['| %s |' % ' | '.join(r) for r in list(rows) + [row]])
 
     def body(inline):
