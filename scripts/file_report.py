@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -202,6 +203,14 @@ def git(cwd, *args):
     return done.stdout
 
 
+def regular(path):
+    """True for a regular file, judged without following a link or opening it."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return True   # an unreadable entry is refused, with its reason, where it is read
+
+
 def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
     """The files to archive, redacted and scanned: {archive path: bytes}, and the files left out."""
     files, skipped, problems, redactions = {}, [], [], {}
@@ -229,6 +238,8 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
     for given, what in ((report, 'report'), (evidence, 'evidence directory')):
         if given and Path(given).is_symlink():
             raise Refused('refusing to archive: the %s %s is a symlink; name the file itself' % (what, Path(given).name))
+    if Path(report).exists() and not regular(Path(report)):
+        raise Refused('refusing to archive: the report %s is not a regular file' % Path(report).name)
     try:
         Path(report).read_bytes().decode('utf-8')
     except OSError as e:
@@ -257,6 +268,10 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
                 if any(fnmatch.fnmatch(name, p) for p in excludes):
                     continue
                 src = Path(dirpath) / name
+                if not regular(src):
+                    # A FIFO, socket or device can block a read for ever, or yield what was never saved as evidence.
+                    raise Refused('refusing to archive: the evidence %s is not a regular file'
+                                  % src.relative_to(root).as_posix())
                 rel = src.relative_to(root).as_posix()
                 if src.resolve() == Path(report).resolve():
                     continue

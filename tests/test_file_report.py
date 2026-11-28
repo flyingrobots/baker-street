@@ -726,6 +726,22 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn('Changelog', r.stderr)
 
+    def test_a_fifo_in_the_evidence_is_refused_without_waiting(self):
+        if not hasattr(os, 'mkfifo'):
+            self.skipTest('no FIFOs on this platform')
+        os.mkfifo(self.evidence / 'probes' / 'pipe')
+        args = [sys.executable, str(SCRIPT), '--repo', 'o/r', '--pr', '7', '--remote', str(self.remote), '--role', 'moriarty',
+                '--round', '1', '--head', HEAD, '--report', str(self.report), '--evidence', str(self.evidence),
+                '--tldr', 'Round 1.', '--who', 'agent', '--why', 'review']
+        try:
+            r = subprocess.run(args, env=self.env, capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail('the filer blocked on a FIFO')
+        self.assert_refused_before_writing(r, 'not a regular file')
+
+    def test_a_report_that_is_not_a_regular_file_is_refused(self):
+        self.assert_refused_before_writing(self.run_filer(report=self.evidence), 'not a regular file')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
