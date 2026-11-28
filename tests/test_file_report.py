@@ -789,6 +789,14 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn(token, r.stdout + r.stderr)
         self.assertIn('<GitHub token>', r.stderr)
 
+    def test_an_ordinary_repository_name_is_not_taken_for_a_home_path(self):
+        for repo in ('acme/smart-home-hub-app', 'acme/my-Users-guide-site'):
+            with self.subTest(repo=repo):
+                r = subprocess.run([sys.executable, str(SCRIPT), '--repo', repo, '--pr', '7', '--remote', str(self.remote),
+                                    '--role', 'checker', '--round', '1', '--head', HEAD, '--report', str(self.report),
+                                    '--who', 'agent', '--why', 'review', '--dry-run'], env=self.env, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_a_credential_in_the_repository_name_stops_the_filer(self):
         token = 'ghp_' + 'R3p' * 12
         r = subprocess.run([sys.executable, str(SCRIPT), '--repo', 'o/' + token, '--pr', '7', '--remote', str(self.remote),

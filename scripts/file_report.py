@@ -501,7 +501,10 @@ def clean_metadata(args, home):
         if value is not None:
             value = redact(value, home)
             setattr(args, name, value)
-            problems += [('--' + name, k, e) for k, e in scan(value)]
+            found = scan(value)
+            if name == 'repo':   # an owner/name, not a path: only a credential in it is a finding
+                found = [(k, e) for k, e in found if k.startswith('credential')]
+            problems += [('--' + name, k, e) for k, e in found]
     args.trailer = [redact(t, home) for t in args.trailer]
     for t in args.trailer:
         problems += [('--trailer', k, e) for k, e in scan(t)]
