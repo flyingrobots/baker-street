@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import unittest
 
 import test_file_report as filer_fixtures
@@ -48,3 +49,12 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
         self.assertEqual(preview.returncode, 2, preview.stdout + preview.stderr)
         self.assertIn("already filed", preview.stderr)
         self.assertEqual(self.fixture.comments(), before)
+
+    def test_omitted_large_files_have_an_archived_record(self):
+        (self.fixture.evidence / "oversized.log").write_text("x" * 32)
+        result = self.fixture.run_filer("--max-file-bytes", "16")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        name = "round-1/moriarty.omissions.json"
+        self.assertIn(name, self.fixture.branch_files())
+        document = json.loads(filer_fixtures.git("--git-dir", str(self.fixture.remote), "show", "baker-street/pr-7:" + name))
+        self.assertEqual(document, {"max_file_bytes": 16, "omitted": ["oversized.log"]})

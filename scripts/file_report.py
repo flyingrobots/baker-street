@@ -299,6 +299,12 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
                     skipped.append(rel)
                     continue
                 add('round-%d/evidence/%s%s/%s' % (round_, role, '-' + label if label else '', rel), src)
+    if skipped:
+        omissions = archive_path(round_, role, label).removesuffix('.md') + '.omissions.json'
+        names = [masked(redact(name, home)) for name in skipped]
+        record = json.dumps({'max_file_bytes': max_bytes, 'omitted': names}, indent=2) + '\n'
+        problems.extend((omissions, kind, evidence) for kind, evidence in scan(record))
+        files[omissions] = record.encode('utf-8')
     if problems:
         lines = ['%s: %s (%s)' % p for p in problems]
         raise Refused('refusing to archive: a credential or private path was found\n' + '\n'.join(lines))
