@@ -221,6 +221,23 @@ def render_index(repo, pr, paths):
     return '\n'.join(lines) + '\n'
 
 
+def commit_message(args, files):
+    return '\n'.join(
+        ['Baker Street round %d: %s report for %s#%d' % (args.round, args.role, args.repo, args.pr), '',
+         'Reviewed head %s.' % args.head, 'Files:'] + ['- ' + p for p in sorted(files)]
+        + ([''] + args.trailer if args.trailer else []))
+
+
+def branch_listing(remote, branch):
+    """The evidence branch's file names, or [] when the branch does not exist yet."""
+    with tempfile.TemporaryDirectory() as tmp:
+        git(tmp, 'init', '-q')
+        if not git(tmp, 'ls-remote', '--heads', remote, branch).strip():
+            return []
+        git(tmp, 'fetch', '-q', remote, 'refs/heads/%s' % branch)
+        return [p for p in git(tmp, 'ls-tree', '-r', '-z', '--name-only', 'FETCH_HEAD').split('\0') if p]
+
+
 def archive(args, files, branch):
     """Commit the files to the evidence branch and push without force. Returns the commit ID."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -242,11 +259,7 @@ def archive(args, files, branch):
             git(tmp, 'add', '-A')
             if not git(tmp, 'status', '--porcelain').strip():
                 return git(tmp, 'rev-parse', 'HEAD').strip()
-            message = '\n'.join(
-                ['Baker Street round %d: %s report for %s#%d' % (args.round, args.role, args.repo, args.pr), '',
-                 'Reviewed head %s.' % args.head, 'Files:'] + ['- ' + p for p in sorted(files)]
-                + ([''] + args.trailer if args.trailer else []))
-            git(tmp, 'commit', '-q', '-m', message)
+            git(tmp, 'commit', '-q', '-m', commit_message(args, files))
             push = subprocess.run(['git', 'push', '-q', 'origin', 'HEAD:refs/heads/%s' % branch],
                                   cwd=tmp, capture_output=True, text=True)
             if push.returncode == 0:
@@ -258,7 +271,8 @@ def archive(args, files, branch):
     raise AssertionError('unreachable')
 
 
-def update_comment(args, branch, files):
+def build_comment(args, branch, files):
+    """The existing comment for this role, or None, and the body it should have after this filing."""
     base = 'https://github.com/%s/blob/%s/' % (args.repo, branch)
     current = archive_path(args.round, args.role, args.label)
     existing = None
@@ -278,6 +292,11 @@ def update_comment(args, branch, files):
                           sections=(earlier_sections(existing['body']) if existing else '') if args.role == 'report' else None,
                           heading='Round %d%s, filed %s for `%s`' % (args.round, ' (%s)' % args.label if args.label else '',
                                                                    row[0], args.head[:7]))
+    return existing, body
+
+
+def update_comment(args, branch, files):
+    existing, body = build_comment(args, branch, files)
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump({'body': body}, f)
     try:
@@ -352,8 +371,18 @@ def main(argv=None):
             print('  ' + path)
         for rel in skipped:
             print('  left out (over --max-file-bytes): ' + rel)
-        print('would %s the %s comment on %s#%d' % ('update' if args.role in COMMENT_ROLES else 'not post',
-                                                    args.role, args.repo, args.pr))
+        print('\ncommit message:\n' + commit_message(args, files))
+        if args.role not in COMMENT_ROLES:
+            print('\nwould not post a comment for the %s role on %s#%d' % (args.role, args.repo, args.pr))
+            return 0
+        try:
+            args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
+            existing, body = build_comment(args, branch, files)
+        except RuntimeError as e:
+            print('file_report: cannot preview the comment: %s' % e, file=sys.stderr)
+            return 2
+        print('\nwould %s the %s comment on %s#%d:\n%s' % ('update' if existing else 'post', args.role,
+                                                          args.repo, args.pr, body))
         return 0
     try:
         commit = archive(args, files, branch)
@@ -361,10 +390,7 @@ def main(argv=None):
         for rel in skipped:
             print('left out (over --max-file-bytes): ' + rel)
         if args.role in COMMENT_ROLES:
-            with tempfile.TemporaryDirectory() as tmp:
-                git(tmp, 'init', '-q')
-                git(tmp, 'fetch', '-q', args.remote, 'refs/heads/%s' % branch)
-                args.branch_files = [p for p in git(tmp, 'ls-tree', '-r', '-z', '--name-only', 'FETCH_HEAD').split('\0') if p]
+            args.branch_files = branch_listing(args.remote, branch)
             print('comment: ' + update_comment(args, branch, files))
     except RuntimeError as e:
         print('file_report: %s' % e, file=sys.stderr)

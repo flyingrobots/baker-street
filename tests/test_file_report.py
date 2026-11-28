@@ -306,6 +306,26 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
         self.assertEqual(self.comments(), [])
 
+    def test_dry_run_prints_the_commit_message_and_the_comment(self):
+        r = self.run_filer('--dry-run')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('Baker Street round 1: moriarty report for o/r#7', r.stdout)
+        self.assertIn('Agent-Tool: test', r.stdout)
+        self.assertIn(file_report.marker('moriarty', 7), r.stdout)
+        self.assertIn('**TL;DR.** Round 1.', r.stdout)
+        self.assertIn('| agent | review |', r.stdout)
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        self.assertEqual(self.comments(), [])
+
+    def test_dry_run_previews_the_edit_of_an_existing_comment(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        r = self.run_filer('--dry-run', round_=2)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('would update the moriarty comment', r.stdout)
+        self.assertIn('round-1/moriarty.md', r.stdout.split(file_report.marker('moriarty', 7), 1)[1])
+        [c] = self.comments()
+        self.assertIn('**TL;DR.** Round 1.', c['body'])
+
     def test_archive_only_roles_are_committed_without_a_comment(self):
         r = subprocess.run([sys.executable, str(SCRIPT), '--repo', 'o/r', '--pr', '7', '--remote', str(self.remote),
                             '--role', 'checker', '--round', '1', '--head', HEAD, '--report', str(self.report),
