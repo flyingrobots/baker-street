@@ -32,7 +32,7 @@ class FollowupRuleTests(unittest.TestCase):
         self.assertIn('Python 3.10 or later', text)
         self.assertIn('POSIX process groups', text)
         self.assertIn('Git support for explicit object-format discovery and initialization', text)
-        self.assertIn('These download and extraction instructions do not check those requirements.', text)
+        self.assertIn('These download instructions do not check those requirements.', text)
 
     def test_consequence_fallback_allows_explicit_acceptance(self):
         rule = words('references/records.md').split('Adverse consequence:', 1)[1].split('## Attempts', 1)[0]

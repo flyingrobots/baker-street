@@ -92,7 +92,7 @@ evidence of a separate installer for those surfaces.
 The supplied packet, case, ledger, mutant and evaluation instruments require
 Python 3.10 or later. The mutant instrument additionally requires POSIX process
 groups and Git support for explicit object-format discovery and initialization.
-These download and extraction instructions do not check those requirements.
+These download instructions do not check those requirements.
 The host must supply them before the instruments can be used.
 
 Download `baker-street-v3.3.0.zip` and `SHA256SUMS` from the
@@ -101,7 +101,11 @@ With GitHub CLI, run in a new download directory:
 
 ```sh
 gh release download v3.3.0 --repo flyingrobots/baker-street --pattern 'baker-street-v3.3.0.zip' --pattern SHA256SUMS
+shasum -a 256 -c SHA256SUMS
 ```
+
+Proceed only if the checksum command succeeds and reports
+`baker-street-v3.3.0.zip: OK`. If it fails, do not use the archive.
 
 The ZIP contains one `baker-street/` folder: the skill, its required resources,
 license, attribution, and per-file checksums. The automatically generated GitHub
