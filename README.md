@@ -152,7 +152,7 @@ to every produced report and the final account, including collapsed sections.
 > these comforts it was in fact given.
 
 Start with [installation instructions](docs/INSTALL.md), the
-[v3.3.1 skill package](https://github.com/flyingrobots/baker-street/releases/tag/v3.3.1),
+[v3.3.2 skill package](https://github.com/flyingrobots/baker-street/releases/tag/v3.3.2),
 and the [minimal worked example](examples/triage/README.md).
 
 This repository includes the complete skill and its development companion.
@@ -365,10 +365,15 @@ counterexamples, and a practical revision procedure. It belongs to this
 repository or an express request for its voice. The general review skill retains
 its plain-voice provision; its installation ZIP does not include the writing guide.
 
-Moriarty’s brief gives his conditional challenge a distinct manner. The review
-instructions ordinarily enclose the reports actually produced beneath separate
-`<details>` sections when a case is posted to a GitHub pull request. The final
-account weighs their evidence in a restrained voice; absent testimony is not
+Moriarty’s brief gives his conditional challenge a distinct manner. When a case
+is posted to a GitHub pull request, the review keeps one report comment, which
+carries the decision of every round, and one comment for each investigator who
+has testified. Each is amended in place, opens with a `TL;DR`, and closes with a
+`Changelog` of its amendments. Every report and the investigators’ evidence are
+filed on the pull request’s evidence branch, `baker-street/pr-<N>`, an orphan
+branch that is never merged, by `scripts/file_report.py`, which refuses a
+credential or an unredacted home path before anything is published. The final
+account weighs the evidence in a restrained voice; absent testimony is not
 invented, and redaction and publication authority remain necessary.
 
 The [prospective independent examination](docs/INDEPENDENT-TRIAL.md) records the
@@ -382,8 +387,8 @@ and the historical human review remains pending.
 | Path | Contents |
 | --- | --- |
 | `SKILL.md`, `references/`, `roles/` | V3 protocol, shared records, action charter, and investigator briefs |
-| `scripts/`, `agents/`, `assets/` | Packet builder, release builder, host metadata, and artwork |
-| `tests/` | Harness, packet-builder, and release tests |
+| `scripts/`, `agents/`, `assets/` | Packet builder, case builder, findings ledger, mutant runner, report filer, release builder, host metadata, and artwork |
+| `tests/` | Harness, packet-builder, report-filer, and release tests |
 | `skills/house-correspondence/` | Repository writing guide and original specimens; excluded from the general review ZIP |
 | `examples/triage/` | Minimal source-only worked example and packet header |
 | `evals/fixtures/`, `evals/catalog.json`, `evals/run.py` | 27 documentary cases and their preparation/grading tools |
