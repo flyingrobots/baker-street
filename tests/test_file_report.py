@@ -510,6 +510,7 @@ class FilerEndToEndTests(unittest.TestCase):
         [only] = self.comments()
         self.assertEqual(only['body'], forged)   # neither edited nor joined by a second role comment
 
+    @unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root reads every file')
     def test_an_unreadable_evidence_file_is_refused_not_a_traceback(self):
         locked = self.evidence / 'probes' / 'locked.txt'
         locked.write_text('hidden\n')
