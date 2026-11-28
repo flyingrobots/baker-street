@@ -1,0 +1,192 @@
+"""scripts/file_report.py: archive a report on the evidence branch and update its role's comment."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts' / 'file_report.py'
+sys.path.insert(0, str(ROOT / 'scripts'))
+import file_report  # noqa: E402
+
+HEAD = 'a' * 40
+FAKE_GH = textwrap.dedent('''\
+    #!/usr/bin/env python3
+    """A stand-in for `gh api`, keeping issue comments in a JSON file."""
+    import json, os, sys
+    store = os.environ['FAKE_GH_STORE']
+    data = json.load(open(store)) if os.path.exists(store) else {'next': 1, 'comments': []}
+    args = sys.argv[1:]
+    assert args[0] == 'api', args
+    method, path, inp = 'GET', None, None
+    i = 1
+    while i < len(args):
+        a = args[i]
+        if a == '-X': method = args[i + 1]; i += 2; continue
+        if a == '--input': inp = json.load(open(args[i + 1])); i += 2; continue
+        if a in ('--paginate',): i += 1; continue
+        path = a; i += 1
+    if method == 'GET' and path.endswith('/comments'):
+        print(json.dumps(data['comments']))
+    elif method == 'POST':
+        c = {'id': data['next'], 'body': inp['body'], 'html_url': 'https://example.test/c/%d' % data['next']}
+        data['next'] += 1; data['comments'].append(c); print(json.dumps(c))
+    elif method == 'PATCH':
+        cid = int(path.rsplit('/', 1)[1])
+        c = next(c for c in data['comments'] if c['id'] == cid); c['body'] = inp['body']; print(json.dumps(c))
+    else:
+        sys.exit('unexpected call: %r' % args)
+    json.dump(data, open(store, 'w'))
+''')
+
+
+def git(*args, cwd=None):
+    return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+class FilerUnitTests(unittest.TestCase):
+    def test_redacts_home_and_temp_paths(self):
+        text = '/Users/someone/git/x and /private/tmp/claude-501/abc/f and /var/folders/q1/T/p'
+        out = file_report.redact(text, home='/Users/someone')
+        self.assertEqual(out, '~/git/x and $TMPDIR/… and $TMPDIR/…')
+
+    def test_scan_names_credentials_and_unredacted_homes(self):
+        self.assertTrue(file_report.scan('token ghp_' + 'A' * 36))
+        self.assertTrue(file_report.scan('-----BEGIN OPENSSH PRIVATE KEY-----'))
+        self.assertTrue(file_report.scan('see /Users/someone/secret'))
+        self.assertTrue(file_report.scan('see /home/someone/secret'))
+        self.assertEqual(file_report.scan('design tokens.css and ~/git/x'), [])
+
+    def test_archive_paths(self):
+        self.assertEqual(file_report.archive_path(3, 'moriarty'), 'round-3/moriarty.md')
+        self.assertEqual(file_report.archive_path(1, 'watson', 'first'), 'round-1/watson-first.md')
+
+    def test_changelog_rows_survive_an_edit_and_one_is_appended(self):
+        body = file_report.render_comment(
+            role='holmes', repo='o/r', pr=7, tldr='First.', report='Report one.', report_url='u1',
+            earlier=[], rows=[], row=('2026-01-01 00:00 UTC', 'aaaaaaa', 'Round 1 filed', 'agent', 'review'))
+        rows = file_report.parse_changelog(body)
+        self.assertEqual(len(rows), 1)
+        body2 = file_report.render_comment(
+            role='holmes', repo='o/r', pr=7, tldr='Second.', report='Report two.', report_url='u2',
+            earlier=[('Round 1', 'u1')], rows=rows, row=('2026-01-02 00:00 UTC', 'bbbbbbb', 'Round 2 filed', 'agent', 'review'))
+        self.assertEqual(len(file_report.parse_changelog(body2)), 2)
+        self.assertTrue(body2.startswith(file_report.marker('holmes', 7)))
+        self.assertIn('**TL;DR.** Second.', body2)
+        self.assertIn('[Round 1](u1)', body2)
+        self.assertLess(body2.index('**TL;DR.**'), body2.index('Report two.'))
+        self.assertLess(body2.index('Report two.'), body2.index('## Changelog'))
+
+    def test_a_report_too_long_for_a_comment_is_linked_not_inlined(self):
+        body = file_report.render_comment(
+            role='moriarty', repo='o/r', pr=7, tldr='Long.', report='x' * 70000, report_url='u',
+            earlier=[], rows=[], row=('t', 'h', 'w', 'a', 'y'))
+        self.assertLess(len(body), file_report.COMMENT_LIMIT)
+        self.assertIn('[the full report](u)', body)
+
+
+class FilerEndToEndTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = Path(self.tmp.name)
+        self.remote = t / 'remote.git'
+        git('init', '-q', '--bare', str(self.remote))
+        seed = t / 'seed'
+        git('init', '-q', str(seed))
+        (seed / 'app.txt').write_text('main code\n')
+        git('-C', str(seed), 'add', '.')
+        git('-C', str(seed), '-c', 'user.name=T', '-c', 'user.email=t@example.test', 'commit', '-q', '-m', 'main')
+        git('-C', str(seed), 'push', '-q', str(self.remote), 'HEAD:refs/heads/main')
+        self.gh = t / 'gh'
+        self.gh.write_text(FAKE_GH)
+        self.gh.chmod(0o755)
+        self.store = t / 'store.json'
+        self.report = t / 'MORIARTY.md'
+        self.report.write_text('# Moriarty\n\nProbe ran from /Users/someone/x.\n')
+        self.evidence = t / 'evidence'
+        (self.evidence / 'probes').mkdir(parents=True)
+        (self.evidence / 'probes' / 'attack.ts').write_text('console.log(1)\n')
+        (self.evidence / 'copy').mkdir()
+        (self.evidence / 'copy' / 'src.ts').write_text('a copy of the source tree\n')
+        self.env = {**os.environ, 'BAKER_STREET_GH': str(self.gh), 'FAKE_GH_STORE': str(self.store), 'HOME': '/Users/someone',
+                    'GIT_AUTHOR_NAME': 'T', 'GIT_AUTHOR_EMAIL': 't@example.test',
+                    'GIT_COMMITTER_NAME': 'T', 'GIT_COMMITTER_EMAIL': 't@example.test'}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_filer(self, *extra, round_=1, report=None):
+        args = [sys.executable, str(SCRIPT), '--repo', 'o/r', '--pr', '7', '--remote', str(self.remote),
+                '--role', 'moriarty', '--round', str(round_), '--head', HEAD, '--report', str(report or self.report),
+                '--evidence', str(self.evidence), '--tldr', 'Round %d.' % round_, '--who', 'agent', '--why', 'review',
+                '--trailer', 'Agent-Tool: test', *extra]
+        return subprocess.run(args, env=self.env, capture_output=True, text=True)
+
+    def branch_files(self):
+        return git('--git-dir', str(self.remote), 'ls-tree', '-r', '--name-only', 'baker-street/pr-7').split()
+
+    def comments(self):
+        return json.loads(self.store.read_text())['comments'] if self.store.exists() else []
+
+    def test_first_report_creates_the_orphan_branch_and_the_comment(self):
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        files = self.branch_files()
+        self.assertIn('round-1/moriarty.md', files)
+        self.assertIn('round-1/evidence/moriarty/probes/attack.ts', files)
+        self.assertIn('README.md', files)
+        self.assertNotIn('app.txt', files)  # an orphan: nothing from main
+        self.assertFalse(any('/copy/' in f for f in files))  # source-tree copies are left out
+        archived = git('--git-dir', str(self.remote), 'show', 'baker-street/pr-7:round-1/moriarty.md')
+        self.assertIn('~/x', archived)
+        self.assertNotIn('/Users/someone', archived)
+        log = git('--git-dir', str(self.remote), 'log', '-1', '--format=%B', 'baker-street/pr-7')
+        self.assertIn('o/r#7', log)
+        self.assertIn('Agent-Tool: test', log)
+        [c] = self.comments()
+        self.assertTrue(c['body'].startswith(file_report.marker('moriarty', 7)))
+        self.assertIn('**TL;DR.** Round 1.', c['body'])
+
+    def test_second_report_adds_to_the_branch_and_edits_the_same_comment(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('round-1/moriarty.md', self.branch_files())
+        self.assertIn('round-2/moriarty.md', self.branch_files())
+        [c] = self.comments()
+        self.assertIn('**TL;DR.** Round 2.', c['body'])
+        self.assertIn('round-1/moriarty.md', c['body'])  # a link to the earlier report
+        self.assertEqual(len(file_report.parse_changelog(c['body'])), 2)
+        count = git('--git-dir', str(self.remote), 'rev-list', '--count', 'baker-street/pr-7').strip()
+        self.assertEqual(count, '2')  # added to, never rewritten
+
+    def test_a_secret_stops_the_filer_before_any_push_or_comment(self):
+        self.report.write_text('leaked ghp_' + 'B' * 36 + '\n')
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('credential', r.stderr)
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        self.assertEqual(self.comments(), [])
+
+    def test_dry_run_writes_nothing(self):
+        r = self.run_filer('--dry-run')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('round-1/moriarty.md', r.stdout)
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        self.assertEqual(self.comments(), [])
+
+    def test_archive_only_roles_are_committed_without_a_comment(self):
+        r = subprocess.run([sys.executable, str(SCRIPT), '--repo', 'o/r', '--pr', '7', '--remote', str(self.remote),
+                            '--role', 'checker', '--round', '1', '--head', HEAD, '--report', str(self.report),
+                            '--who', 'agent', '--why', 'review'], env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('round-1/checker.md', self.branch_files())
+        self.assertEqual(self.comments(), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
