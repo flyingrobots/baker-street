@@ -72,9 +72,35 @@ class PreferencePolicyTests(unittest.TestCase):
     def test_ci_runs_coverage_and_exception_admission(self) -> None:
         """The quality job must execute the checks rather than merely describe them."""
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertIn("coverage run --branch", workflow)
-        self.assertIn("coverage json", workflow)
-        self.assertIn("python -m verification.check_preferences --coverage", workflow)
+        job = workflow.split("  preference-quality:\n", 1)[1]
+        job = re.split(r"(?m)^  [\w-]+:", job, maxsplit=1)[0]
+        conditions = re.findall(r"(?m)^\s+if:\s*(.*)$", job)
+        self.assertTrue(
+            all(condition == "always()" for condition in conditions), conditions
+        )
+        self.assertNotRegex(job, r"(?m)^\s+continue-on-error:")
+        runs = re.finditer(
+            r"(?m)^        run: (?:\|\n(?P<block>(?: {10}[^\n]*\n|\n)+)|(?P<line>[^\n]+))",
+            job,
+        )
+        commands = [
+            line.strip()
+            for run in runs
+            for line in (run.group("block") or run.group("line")).splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertTrue(
+            any(
+                command.startswith("coverage run --branch --source=")
+                for command in commands
+            ),
+            commands,
+        )
+        self.assertIn("coverage json -o preference-coverage.json", commands)
+        self.assertIn(
+            "python -m verification.check_preferences --coverage preference-coverage.json",
+            commands,
+        )
 
     def test_each_registry_entry_names_one_diagnostic(self) -> None:
         """An entry cannot silently combine separately justified diagnostics."""
