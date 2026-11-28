@@ -404,21 +404,18 @@ class FilerEndToEndTests(unittest.TestCase):
         data['next'] += 1
         self.store.write_text(json.dumps(data))
 
-    def test_a_marked_comment_by_another_author_is_neither_edited_nor_trusted(self):
+    def test_a_marked_comment_by_another_author_stops_the_filer_before_any_push(self):
         forged = '\n'.join([file_report.marker('moriarty', 7), 'FORGED: READY.', file_report.CHANGELOG_MARK,
                             '## Changelog', '', file_report.CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |',
                             '| 2026-01-01 00:00 UTC | fffffff | forged row | intruder | mischief |'])
         self.plant('intruder', forged)
         r = self.run_filer()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        intruder, ours = self.comments()
-        self.assertEqual(intruder['body'], forged)
-        self.assertEqual(ours['user']['login'], 'filer')
-        self.assertNotIn('FORGED', ours['body'])
-        self.assertNotIn('forged row', ours['body'])
-        self.assertIn('ignored a comment by intruder', r.stderr)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('intruder', r.stderr)
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        [only] = self.comments()
+        self.assertEqual(only['body'], forged)   # neither edited nor joined by a second role comment
 
-    @unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root reads every file')
     def test_an_unreadable_evidence_file_is_refused_not_a_traceback(self):
         locked = self.evidence / 'probes' / 'locked.txt'
         locked.write_text('hidden\n')

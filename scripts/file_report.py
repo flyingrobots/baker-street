@@ -330,6 +330,7 @@ def build_comment(args, branch, files):
     existing = None
     # Only a comment written by the filing account is ours: anyone may paste the marker into a comment.
     login = json.loads(gh('api', 'user')).get('login')
+    foreign = []
     for page in json_values(gh('api', '--paginate', 'repos/%s/issues/%d/comments' % (args.repo, args.pr))):
         for comment in page if isinstance(page, list) else [page]:
             if marker(args.role, args.pr) not in comment.get('body', ''):   # anywhere: a hand edit may precede it
@@ -338,8 +339,11 @@ def build_comment(args, branch, files):
             if author == login:
                 existing = comment
             else:
-                print('file_report: ignored a comment by %s carrying the %s marker: %s'
-                      % (author, args.role, comment.get('html_url', comment.get('id'))), file=sys.stderr)
+                foreign.append('%s (%s)' % (comment.get('html_url', comment.get('id')), author))
+    if foreign:
+        # Posting beside it would leave two role comments; editing it would trust another hand. Ask a maintainer.
+        raise RuntimeError('another account\'s comment carries the %s marker: %s; nothing was filed. Have a maintainer '
+                           'hide or delete it, or remove the marker, then file again' % (args.role, ', '.join(foreign)))
     roles = ('report',) + ARCHIVE_ROLES if args.role == 'report' else (args.role,)
     pattern = re.compile(r'^round-(\d+)/(?:%s)(?:-[^/]*)?\.md$' % '|'.join(map(re.escape, roles)))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},
