@@ -622,6 +622,19 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertIn('Changelog', r.stderr)
         self.assertNotIn('round-2/moriarty.md', self.branch_files())
 
+    def test_an_existing_branch_the_filer_did_not_write_is_refused(self):
+        t = Path(self.tmp.name)
+        other = t / 'other'
+        git('init', '-q', str(other))
+        (other / 'README.md').write_text('A branch kept by hand.\n')
+        git('-C', str(other), 'add', '.')
+        git('-C', str(other), '-c', 'user.name=T', '-c', 'user.email=t@example.test', 'commit', '-q', '-m', 'hand')
+        git('-C', str(other), 'push', '-q', str(self.remote), 'HEAD:refs/heads/baker-street/pr-7')
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('not written by', r.stderr)
+        self.assertEqual(git('--git-dir', str(self.remote), 'show', 'baker-street/pr-7:README.md'), 'A branch kept by hand.\n')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

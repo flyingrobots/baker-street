@@ -30,6 +30,7 @@ LABEL = re.compile(r'(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9 ._-]*')
 FULL_ID = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
 CHANGELOG_HEADER = '| Timestamp | HEAD SHA | What changed? | Who did it? | Why? |'
 CHANGELOG_MARK = '<!-- baker-street:changelog -->'
+INDEX_SIGNATURE = 'Written by `scripts/file_report.py`.'
 SECTIONS_START = '<!-- baker-street:sections -->'
 SECTIONS_END = '<!-- baker-street:sections-end -->'
 CREDENTIALS = [
@@ -310,6 +311,11 @@ def archive(args, files, branch):
             if exists:
                 git(tmp, 'fetch', '-q', 'origin', 'refs/heads/%s' % branch)
                 git(tmp, 'checkout', '-q', '-B', branch, 'FETCH_HEAD')
+                index = Path(tmp) / 'README.md'
+                if not index.is_file() or INDEX_SIGNATURE not in index.read_text(encoding='utf-8', errors='replace'):
+                    # Someone else's branch of that name: replacing its README would misdescribe it.
+                    raise RuntimeError('%s exists but was not written by scripts/file_report.py; nothing was filed. '
+                                       'Rename or remove that branch, or ask its owner' % branch)
             else:
                 git(tmp, 'checkout', '-q', '--orphan', branch)
             for path, data in files.items():
