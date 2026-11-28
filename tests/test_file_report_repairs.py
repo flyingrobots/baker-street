@@ -4,6 +4,7 @@ import contextlib
 import io
 import unittest
 
+import test_file_report as filer_fixtures
 from test_file_report import HEAD, ROOT, file_report
 
 
@@ -28,3 +29,22 @@ class ReportFilingRepairTests(unittest.TestCase):
         self.assertIn("`<!-- baker-street:changelog -->`", section)
         self.assertIn("Restore the original marker and every original row from the comment's edit history", section)
         self.assertIn("an empty replacement table would discard the earlier account", section)
+
+
+class ReportFilingIntegrationRepairs(unittest.TestCase):
+    """Exercise the filer against a disposable remote and the owned comment fake."""
+
+    def setUp(self):
+        self.fixture = filer_fixtures.FilerEndToEndTests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.tearDown)
+
+    def test_rehearsal_refuses_to_replace_a_filed_report(self):
+        first = self.fixture.run_filer()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        before = self.fixture.comments()
+        self.fixture.report.write_text("A different account.\n")
+        preview = self.fixture.run_filer("--dry-run")
+        self.assertEqual(preview.returncode, 2, preview.stdout + preview.stderr)
+        self.assertIn("already filed", preview.stderr)
+        self.assertEqual(self.fixture.comments(), before)

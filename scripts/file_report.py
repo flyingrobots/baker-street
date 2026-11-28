@@ -374,6 +374,8 @@ def archive(args, files, branch):
                     # A filed report is testimony: a different account goes under a new --label, never over it.
                     raise RuntimeError('%s is already filed on %s with different contents; file the new account '
                                        'under its own --label (for example first, repairs)' % (path, branch))
+            if args.dry_run:
+                return git(tmp, "rev-parse", "HEAD").strip() if exists else ""
             for path, data in files.items():
                 target = Path(tmp) / path
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -527,6 +529,11 @@ def main(argv=None):
         say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     if args.dry_run:
+        try:
+            archive(args, files, branch)
+        except RuntimeError as error:
+            say("file_report: cannot preview the archive: %s" % error, file=sys.stderr)
+            return 2
         say('would commit to %s on %s:' % (branch, args.remote))
         for path in sorted(files):
             say('  ' + path)
