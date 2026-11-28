@@ -13,6 +13,7 @@ INSTALL_FILES = frozenset(
     {"scripts/install.py", "scripts/install_paths.py", "scripts/release_payload.py"}
 )
 CHECKER_FILE = "verification/check_install_coverage.py"
+CHECKER_FILES = frozenset({CHECKER_FILE, "verification/check_install_exceptions.py"})
 COUNTS = {
     "statements": "num_statements",
     "covered_statements": "covered_lines",
@@ -72,12 +73,12 @@ def check_report(document: object) -> dict[str, dict[str, int]]:
     if (
         field(field(document, "meta"), "branch_coverage") is not True
         or not object_mapping(files)
-        or frozenset(files) != INSTALL_FILES | {CHECKER_FILE}
+        or frozenset(files) != INSTALL_FILES | CHECKER_FILES
     ):
         message = "Complete branch coverage inventory is required"
         raise ValueError(message)
     results: dict[str, dict[str, int]] = {}
-    for scope, names in (("installation", INSTALL_FILES), ("checker", {CHECKER_FILE})):
+    for scope, names in (("installation", INSTALL_FILES), ("checker", CHECKER_FILES)):
         totals = dict.fromkeys(COUNTS, 0)
         for name in names:
             values = file_counts(files[name])

@@ -96,13 +96,16 @@ jobs:
         run: |
           ruff format --check --config verification/install-ruff.toml .
           ruff check --config verification/install-ruff.toml .
+      - name: Admit the installation exception records
+        run: python -m verification.check_install_exceptions
       - name: Examine installation types
         run: pyright --project verification/install-pyrightconfig.json
       - name: Measure the actual installation and its admission instrument
         run: |
           coverage erase
-          coverage run --branch --parallel-mode --source=scripts.install,scripts.install_paths,scripts.release_payload,verification.check_install_coverage -m unittest discover -s tests -p 'test_install*.py'
-          coverage run --branch --parallel-mode --source=scripts.install,scripts.install_paths,scripts.release_payload,verification.check_install_coverage -m scripts.install --destination "$RUNNER_TEMP/installed-coverage-fixture"
+          coverage run --branch --parallel-mode --source=scripts.install,scripts.install_paths,scripts.release_payload,verification.check_install_coverage,verification.check_install_exceptions -m unittest discover -s tests -p 'test_install*.py'
+          coverage run --branch --parallel-mode --source=scripts.install,scripts.install_paths,scripts.release_payload,verification.check_install_coverage,verification.check_install_exceptions -m scripts.install --destination "$RUNNER_TEMP/installed-coverage-fixture"
+          coverage run --branch --parallel-mode --source=scripts.install,scripts.install_paths,scripts.release_payload,verification.check_install_coverage,verification.check_install_exceptions -m verification.check_install_exceptions
           coverage combine
           coverage json -o "$RUNNER_TEMP/installation-coverage.json"
           python -m verification.check_install_coverage "$RUNNER_TEMP/installation-coverage.json"
