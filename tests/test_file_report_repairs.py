@@ -4,7 +4,7 @@ import contextlib
 import io
 import unittest
 
-from test_file_report import HEAD, file_report
+from test_file_report import HEAD, ROOT, file_report
 
 
 class ReportFilingRepairTests(unittest.TestCase):
@@ -18,3 +18,7 @@ class ReportFilingRepairTests(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refused:
                     file_report.parse(arguments)
                 self.assertEqual(refused.exception.code, 2)
+
+    def test_instructions_distinguish_a_late_comment_refusal(self):
+        section = " ".join((ROOT / "SKILL.md").read_text().split())
+        self.assertIn("A hand edit during filing can cause a refusal after the evidence has been pushed", section)
