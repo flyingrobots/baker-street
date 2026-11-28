@@ -568,6 +568,19 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn(token[:8], r.stderr)
         self.assertIn('GitHub token', r.stderr)
 
+    def test_evidence_bytes_survive_line_ending_settings_and_attributes(self):
+        self.env.update({'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.autocrlf', 'GIT_CONFIG_VALUE_0': 'true'})
+        (self.evidence / '.gitattributes').write_text('* text eol=lf\n')
+        (self.evidence / 'probes' / 'crlf.txt').write_bytes(b'one\r\ntwo\r\n')
+        self.report.write_bytes(b'# Moriarty\r\n\r\nWindows lines.\r\n')
+        self.assertEqual(self.run_filer().returncode, 0)
+        out = subprocess.run(['git', '--git-dir', str(self.remote), 'show',
+                              'baker-street/pr-7:round-1/evidence/moriarty/probes/crlf.txt'],
+                             check=True, capture_output=True).stdout
+        self.assertEqual(out, b'one\r\ntwo\r\n')
+        r = self.run_filer()   # the documented recovery: the same command again
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

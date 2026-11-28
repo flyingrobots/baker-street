@@ -297,6 +297,11 @@ def archive(args, files, branch):
     """Commit the files to the evidence branch and push without force. Returns the commit ID."""
     with tempfile.TemporaryDirectory() as tmp:
         git(tmp, 'init', '-q')
+        # Evidence is stored byte for byte: no line-ending conversion, filters or attributes from the user or the evidence.
+        git(tmp, 'config', 'core.autocrlf', 'false')
+        git(tmp, 'config', 'core.safecrlf', 'false')
+        (Path(tmp) / '.git' / 'info').mkdir(parents=True, exist_ok=True)
+        (Path(tmp) / '.git' / 'info' / 'attributes').write_text('* -text -filter -ident\n')
         git(tmp, 'remote', 'add', 'origin', args.remote)
         for attempt in (1, 2):
             exists = git(tmp, 'ls-remote', '--heads', 'origin', branch).strip()
