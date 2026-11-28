@@ -1,38 +1,312 @@
 #!/usr/bin/env python3
-"""File a Baker Street report: archive it on the pull request's evidence branch, then update its role's comment."""
+"""File a Baker Street report: archive it on the pull request's evidence branch, then update its role's comment.
+
+One command per report. The report and the role's evidence (probes, inputs, commands, outputs, tests) are
+redacted, scanned, and committed to `baker-street/pr-<N>`, an orphan branch that is never merged and never
+force-pushed. Then the role's comment on the pull request is created or edited in place: a TL;DR, the latest
+report, links to the role's earlier reports, and a Changelog table with one row appended.
+
+It fails closed: a credential pattern or an unredacted home path stops it before any commit, push or comment.
+`gh` must be authenticated for the comment; set BAKER_STREET_GH to use another executable.
+"""
+import argparse
+from datetime import datetime, timezone
+import fnmatch
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
 import sys
+import tempfile
 
 COMMENT_LIMIT = 65536
 COMMENT_ROLES = ('holmes', 'watson', 'moriarty', 'report')
 ARCHIVE_ROLES = ('checker', 'blind_pass', 'case')
+TITLES = {'holmes': 'Holmes', 'watson': 'Watson', 'moriarty': 'Moriarty', 'report': 'report'}
+EXCLUDES = ('.git', 'node_modules', 'copy', 'base-copy', 'tree-*', 'subject')
+FULL_ID = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
+CHANGELOG_HEADER = '| Timestamp | HEAD SHA | What changed? | Who did it? | Why? |'
+CREDENTIALS = [
+    ('GitHub token', re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})')),
+    ('AWS access key', re.compile(r'\bAKIA[0-9A-Z]{16}\b')),
+    ('private key', re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----')),
+    ('Slack token', re.compile(r'\bxox[abprs]-[A-Za-z0-9-]{10,}')),
+    ('API key', re.compile(r'\bsk-[A-Za-z0-9_-]{20,}')),
+]
+PRIVATE_PATHS = [
+    ('home path', re.compile(r'/Users/[^/\s`\'"]+/')),
+    ('home path', re.compile(r'/home/[^/\s`\'"]+/')),
+]
+TEMP = re.compile(r'(?:/private)?/(?:tmp|var/folders)/[^\s`\'")\]]*')
+
+
+class Refused(Exception):
+    """A check failed; nothing was written."""
 
 
 def redact(text, home):
-    raise NotImplementedError
+    """Machine paths become `~/` and `$TMPDIR/…`."""
+    if home and home != '/':
+        text = text.replace(home.rstrip('/') + '/', '~/')
+    return TEMP.sub('$TMPDIR/…', text)
 
 
 def scan(text):
-    raise NotImplementedError
+    """Every credential pattern or unredacted home path in the text, as (kind, excerpt)."""
+    found = []
+    for kind, pattern in CREDENTIALS:
+        found += [('credential: ' + kind, m.group(0)[:12] + '…') for m in pattern.finditer(text)]
+    for kind, pattern in PRIVATE_PATHS:
+        found += [(kind, m.group(0)) for m in pattern.finditer(text)]
+    return found
 
 
 def archive_path(round_, role, label=None):
-    raise NotImplementedError
+    return 'round-%d/%s%s.md' % (round_, role, '-' + label if label else '')
 
 
 def marker(role, pr):
-    raise NotImplementedError
+    return '<!-- baker-street:role=%s pr=%d -->' % (role, pr)
 
 
 def parse_changelog(body):
-    raise NotImplementedError
+    """The Changelog table's rows, oldest first, as tuples of cells."""
+    if '## Changelog' not in body:
+        return []
+    rows = []
+    for line in body.split('## Changelog', 1)[1].splitlines():
+        line = line.strip()
+        if not line.startswith('|') or line == CHANGELOG_HEADER or set(line) <= set('|- '):
+            continue
+        rows.append(tuple(cell.strip() for cell in line.strip('|').split('|')))
+    return rows
 
 
 def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row):
-    raise NotImplementedError
+    title = 'Baker Street: ' + TITLES.get(role, role)
+    links = '\n'.join('- [%s](%s)' % pair for pair in earlier) or '- none'
+    changelog = '\n'.join(['## Changelog', '', CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
+                          + ['| %s |' % ' | '.join(r) for r in list(rows) + [row]])
+
+    def body(inline):
+        return '\n'.join([
+            marker(role, pr), '## ' + title, '', '**TL;DR.** ' + tldr, '',
+            '**Latest report:** [the full report](%s), on the evidence branch. Earlier reports:' % report_url,
+            links, '', inline, '', changelog, ''])
+
+    full = body('<details><summary>Latest report</summary>\n\n%s\n\n</details>' % report)
+    if len(full) < COMMENT_LIMIT:
+        return full
+    return body('The latest report is too long for a comment; read [the full report](%s).' % report_url)
+
+
+def gh(*args):
+    exe = os.environ.get('BAKER_STREET_GH', 'gh')
+    done = subprocess.run([exe, *args], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError('gh %s failed: %s' % (' '.join(args[:3]), done.stderr.strip()))
+    return done.stdout
+
+
+def json_values(text):
+    """Every JSON value in text: `gh api --paginate` prints one array per page."""
+    decoder, values, i = json.JSONDecoder(), [], 0
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            return values
+        value, i = decoder.raw_decode(text, i)
+        values.append(value)
+
+
+def git(cwd, *args):
+    done = subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError('git %s failed: %s' % (' '.join(args[:2]), done.stderr.strip()))
+    return done.stdout
+
+
+def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
+    """The files to archive, redacted and scanned: {archive path: bytes}, and the files left out."""
+    files, skipped, problems = {}, [], []
+
+    def add(dst, src):
+        raw = src.read_bytes()
+        try:
+            text = redact(raw.decode('utf-8'), home)
+        except UnicodeDecodeError:
+            text = raw.decode('latin-1')
+            problems.extend((dst, k, e) for k, e in scan(text) if k.startswith('credential'))
+            files[dst] = raw
+            return
+        problems.extend((dst, k, e) for k, e in scan(text))
+        files[dst] = text.encode('utf-8')
+
+    add(archive_path(round_, role, label), report)
+    if evidence:
+        root = Path(evidence)
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(d for d in dirnames if not any(fnmatch.fnmatch(d, p) for p in excludes))
+            for name in sorted(filenames):
+                src = Path(dirpath) / name
+                rel = src.relative_to(root).as_posix()
+                if src.resolve() == Path(report).resolve():
+                    continue
+                if src.stat().st_size > max_bytes:
+                    skipped.append(rel)
+                    continue
+                add('round-%d/evidence/%s/%s' % (round_, role, rel), src)
+    if problems:
+        lines = ['%s: %s (%s)' % p for p in problems]
+        raise Refused('refusing to archive: a credential or private path was found\n' + '\n'.join(lines))
+    return files, skipped
+
+
+def render_index(repo, pr, paths):
+    rounds = {}
+    for p in sorted(paths):
+        head, _, rest = p.partition('/')
+        if head.startswith('round-') and '/' not in rest:
+            rounds.setdefault(int(head[6:]), []).append(p)
+    lines = ['# Baker Street review of %s#%d' % (repo, pr), '',
+             'Every report of the review, and the investigators\' evidence under each round\'s `evidence/`. This orphan',
+             'branch shares no history with the default branch and is never merged. Written by `scripts/file_report.py`.',
+             '', '| Round | Reports |', '| --- | --- |']
+    for r in sorted(rounds):
+        lines.append('| %d | %s |' % (r, ', '.join('[%s](%s)' % (Path(p).stem, p) for p in rounds[r])))
+    return '\n'.join(lines) + '\n'
+
+
+def archive(args, files, branch):
+    """Commit the files to the evidence branch and push without force. Returns the commit ID."""
+    with tempfile.TemporaryDirectory() as tmp:
+        git(tmp, 'init', '-q')
+        git(tmp, 'remote', 'add', 'origin', args.remote)
+        for attempt in (1, 2):
+            exists = git(tmp, 'ls-remote', '--heads', 'origin', branch).strip()
+            if exists:
+                git(tmp, 'fetch', '-q', 'origin', 'refs/heads/%s' % branch)
+                git(tmp, 'checkout', '-q', '-B', branch, 'FETCH_HEAD')
+            else:
+                git(tmp, 'checkout', '-q', '--orphan', branch)
+            for path, data in files.items():
+                target = Path(tmp) / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            tracked = git(tmp, 'ls-files').split() if exists else []
+            (Path(tmp) / 'README.md').write_text(render_index(args.repo, args.pr, set(tracked) | set(files)))
+            git(tmp, 'add', '-A')
+            if not git(tmp, 'status', '--porcelain').strip():
+                return git(tmp, 'rev-parse', 'HEAD').strip()
+            message = '\n'.join(
+                ['Baker Street round %d: %s report for %s#%d' % (args.round, args.role, args.repo, args.pr), '',
+                 'Reviewed head %s.' % args.head, 'Files:'] + ['- ' + p for p in sorted(files)]
+                + ([''] + args.trailer if args.trailer else []))
+            git(tmp, 'commit', '-q', '-m', message)
+            push = subprocess.run(['git', 'push', '-q', 'origin', 'HEAD:refs/heads/%s' % branch],
+                                  cwd=tmp, capture_output=True, text=True)
+            if push.returncode == 0:
+                return git(tmp, 'rev-parse', 'HEAD').strip()
+            if attempt == 2:
+                raise RuntimeError('push to %s was rejected twice: %s' % (branch, push.stderr.strip()))
+            git(tmp, 'checkout', '-q', '--detach')
+            subprocess.run(['git', 'branch', '-D', branch], cwd=tmp, capture_output=True)
+    raise AssertionError('unreachable')
+
+
+def update_comment(args, branch, files):
+    base = 'https://github.com/%s/blob/%s/' % (args.repo, branch)
+    current = archive_path(args.round, args.role, args.label)
+    existing = None
+    for page in json_values(gh('api', '--paginate', 'repos/%s/issues/%d/comments' % (args.repo, args.pr))):
+        for comment in page if isinstance(page, list) else [page]:
+            if comment.get('body', '').startswith(marker(args.role, args.pr)):
+                existing = comment
+    pattern = re.compile(r'round-(\d+)/%s(?:-[^/]*)?\.md$' % re.escape(args.role))
+    earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},
+                     key=lambda p: (int(pattern.search(p).group(1)), p))
+    row = (datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), args.head[:7],
+           'Round %d %s report filed%s' % (args.round, args.role, ' (%s)' % args.label if args.label else ''),
+           args.who, args.why)
+    body = render_comment(args.role, args.repo, args.pr, args.tldr, files[current].decode('utf-8'), base + current,
+                          [(p.split('/')[0].replace('-', ' ').capitalize() + ': ' + Path(p).stem, base + p) for p in earlier],
+                          parse_changelog(existing['body']) if existing else [], row)
+    with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
+        json.dump({'body': body}, f)
+    try:
+        if existing:
+            out = gh('api', '-X', 'PATCH', 'repos/%s/issues/comments/%d' % (args.repo, existing['id']), '--input', f.name)
+        else:
+            out = gh('api', '-X', 'POST', 'repos/%s/issues/%d/comments' % (args.repo, args.pr), '--input', f.name)
+    finally:
+        os.unlink(f.name)
+    return json.loads(out).get('html_url', '')
+
+
+def parse(argv):
+    p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    p.add_argument('--repo', required=True, help='owner/name of the pull request\'s repository')
+    p.add_argument('--pr', required=True, type=int)
+    p.add_argument('--role', required=True, choices=COMMENT_ROLES + ARCHIVE_ROLES)
+    p.add_argument('--round', required=True, type=int)
+    p.add_argument('--head', required=True, help='full commit ID the report reviewed')
+    p.add_argument('--report', required=True, help='the report file')
+    p.add_argument('--label', help='distinguishes two reports of one role in one round, e.g. first, repairs')
+    p.add_argument('--evidence', help='directory of the role\'s evidence: probes, inputs, commands, outputs, tests')
+    p.add_argument('--exclude', action='append', default=list(EXCLUDES), help='directory name pattern to leave out')
+    p.add_argument('--max-file-bytes', type=int, default=2_000_000)
+    p.add_argument('--tldr', help='the comment\'s TL;DR; required for a role with a comment')
+    p.add_argument('--who', required=True, help='agent and model, or person, for the Changelog')
+    p.add_argument('--why', required=True, help='reason for the Changelog')
+    p.add_argument('--trailer', action='append', default=[], help='commit trailer, e.g. "Agent-Tool: Claude Code"')
+    p.add_argument('--remote', help='push URL; default https://github.com/<repo>.git')
+    p.add_argument('--dry-run', action='store_true', help='print what would be committed and posted; write nothing')
+    args = p.parse_args(argv)
+    if not FULL_ID.fullmatch(args.head):
+        p.error('--head must be a full lowercase commit ID')
+    if args.role in COMMENT_ROLES and not args.tldr:
+        p.error('--tldr is required for role %s' % args.role)
+    if args.round < 1 or args.pr < 1:
+        p.error('--round and --pr must be positive')
+    args.remote = args.remote or 'https://github.com/%s.git' % args.repo
+    return args
 
 
 def main(argv=None):
-    raise NotImplementedError
+    args = parse(argv)
+    branch = 'baker-street/pr-%d' % args.pr
+    try:
+        files, skipped = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
+                                 os.environ.get('HOME', ''), args.exclude, args.max_file_bytes)
+    except Refused as e:
+        print('file_report: %s' % e, file=sys.stderr)
+        return 2
+    if args.dry_run:
+        print('would commit to %s on %s:' % (branch, args.remote))
+        for path in sorted(files):
+            print('  ' + path)
+        for rel in skipped:
+            print('  left out (over --max-file-bytes): ' + rel)
+        print('would %s the %s comment on %s#%d' % ('update' if args.role in COMMENT_ROLES else 'not post',
+                                                    args.role, args.repo, args.pr))
+        return 0
+    try:
+        commit = archive(args, files, branch)
+        print('archived %d file(s) on %s at %s' % (len(files), branch, commit[:7]))
+        for rel in skipped:
+            print('left out (over --max-file-bytes): ' + rel)
+        if args.role in COMMENT_ROLES:
+            with tempfile.TemporaryDirectory() as tmp:
+                git(tmp, 'init', '-q')
+                git(tmp, 'fetch', '-q', args.remote, 'refs/heads/%s' % branch)
+                args.branch_files = git(tmp, 'ls-tree', '-r', '--name-only', 'FETCH_HEAD').split()
+            print('comment: ' + update_comment(args, branch, files))
+    except RuntimeError as e:
+        print('file_report: %s' % e, file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == '__main__':

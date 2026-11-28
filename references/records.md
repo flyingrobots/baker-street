@@ -279,9 +279,10 @@ Summaries preserve uncertainty and link evidence. Testimony does not substitute
 for evidence. Keep the executive finding to three sentences; avoid repeating
 whole Repair Menus in public comments.
 
-For a case posted to a GitHub pull request, ordinarily include the reports
-actually produced beneath separate `<details>` sections after the concise
-decision and canonical case. Identify each report and its actual author or
+For a case posted to a GitHub pull request, file each report with `scripts/file_report.py`:
+the report comment carries the concise decision, the canonical case and the
+latest checker and blind-pass reports; each testifying role's comment carries
+its latest report; every report and the evidence are on the evidence branch. Identify each report and its actual author or
 reviewer basis. Keep Watson's frozen first deposition distinct from recall;
 retain visible errata beside the affected testimony and include the decision
 check. A triage case includes only the inquiry and check actually performed.

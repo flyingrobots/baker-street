@@ -38,6 +38,7 @@ publication flags and their necessary preparation.
 | [Checker](roles/checker.md) | Decision check and repaired-candidate review |
 | [Stateful code review](references/stateful-code-review.md) | Moriarty, Holmes, and checker, for code with polling, saved evidence, identity/readiness decisions, or recovery commands |
 | [Packet builder](scripts/build_packet.py) | Front office, when Python is available |
+| [Report filer](scripts/file_report.py) | Front office, for every report posted to a pull request |
 
 Shared rules govern evidence handling; records own field meanings and decisions;
 the charter owns action scope; role briefs own assignments. These files remain
@@ -237,17 +238,42 @@ reports actually produced in separate `<details>` sections, using the public
 report form in records. Preserve corrections and redactions; do not invent
 absent testimony or publish private evidence. Publish only as authorized.
 
-Post exactly one Baker Street comment per pull request. Find it before
-posting; when it exists, edit it in place and never post a second one. Unless
-separate testimony comments are explicitly requested, the reports above live
-in that comment's `<details>` sections. Each reassessment, repair or decision
-appends a dated update section below the earlier ones, which stay as written.
-The comment opens with a **TL;DR**: a few lines giving the current verdict,
+A review posted to a pull request keeps one top-level report comment and one
+comment for each of Holmes, Watson and Moriarty that has testified. Each is
+edited in place and never posted twice. The report comment carries the
+decision of every round, the canonical case, and the latest checker and
+blind-pass reports; each role's comment carries that role's latest report
+and links to its earlier ones. Each reassessment, repair or decision appends a
+dated section to the report comment below the earlier ones, which stay as
+written.
+
+Every report and the investigators' evidence (probes, inputs, commands, outputs
+and any tests Moriarty writes) go on the pull request's evidence branch,
+`baker-street/pr-<N>` in its repository, an orphan branch that is never merged.
+One comment cannot hold every report: GitHub limits a comment to 65,536
+characters. Copies of the source tree stay out; they are the repository at the
+reviewed head.
+
+File every report with `scripts/file_report.py`. It redacts machine paths,
+refuses a credential or an unredacted home path, commits the report and its
+evidence to the evidence branch without force, then creates or edits the
+role's comment. Archive-only roles (checker, blind pass, case) are committed
+without a comment; the front office files its report comment with role
+`report`. Run it with `--dry-run` first when unsure.
+
+```bash
+python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --round 2 \
+  --head <full head ID> --report MORIARTY.md --evidence evidence/moriarty \
+  --tldr "Two of fourteen attacks landed; both repaired." \
+  --who "Claude (Opus 5.5)" --why "Round 2 review" --trailer "Agent-Tool: Claude Code"
+```
+
+Every comment opens with a **TL;DR**: a few lines giving the current verdict,
 open findings and what is needed next. Rewrite the TL;DR on every edit so it
 always describes the latest state.
 
-The comment always ends with a **Changelog** section, a table with one row per
-edit, oldest first, and a row appended on every edit:
+Every comment always ends with a **Changelog** section, a table with one row
+per edit, oldest first, and a row appended on every edit:
 
 ```markdown
 ## Changelog
