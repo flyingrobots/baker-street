@@ -11,7 +11,9 @@ groups and Git support for explicit object-format discovery and initialization.
 These download and extraction instructions do not check those requirements.
 The host must supply them before the instruments can be used.
 
-The report filer, `scripts/file_report.py`, also requires Git, an authenticated
+The report filer requires a reviewed source checkout containing
+`scripts/file_report.py`; the published `v3.3.1` package does not contain it.
+The filer also requires Git, an authenticated
 GitHub CLI (`gh`), network access, and push access to the pull request's
 repository, where it writes the evidence branch `baker-street/pr-<N>`. That
 branch is as visible as the repository. Its commits carry the Git identity
@@ -19,12 +21,12 @@ configured where the filer runs, so `user.name` and `user.email` must be set,
 and that identity is published with the branch. Without push access, the skill
 directs the reviewer to post the same comments by hand.
 
-Download `baker-street-v3.3.2.zip` and `SHA256SUMS` from the
-[v3.3.2 release](https://github.com/flyingrobots/baker-street/releases/tag/v3.3.2).
+Download `baker-street-v3.3.1.zip` and `SHA256SUMS` from the
+[v3.3.1 release](https://github.com/flyingrobots/baker-street/releases/tag/v3.3.1).
 With GitHub CLI, run in a new download directory:
 
 ```sh
-gh release download v3.3.2 --repo flyingrobots/baker-street --pattern 'baker-street-v3.3.2.zip' --pattern SHA256SUMS
+gh release download v3.3.1 --repo flyingrobots/baker-street --pattern 'baker-street-v3.3.1.zip' --pattern SHA256SUMS
 ```
 
 The ZIP contains one `baker-street/` folder: the skill, its required resources,
@@ -46,7 +48,7 @@ import hashlib
 from pathlib import Path
 import zipfile
 
-archive = Path('baker-street-v3.3.2.zip')
+archive = Path('baker-street-v3.3.1.zip')
 expected, filename = Path('SHA256SUMS').read_text().strip().split('  ', 1)
 if filename != archive.name or hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
     raise SystemExit('Archive checksum mismatch')
@@ -87,7 +89,7 @@ For accounts with API Skills access, upload the same ZIP:
 ```sh
 curl --fail-with-body https://api.openai.com/v1/skills \
   -H "Authorization: Bearer $OPENAI_API_KEY" \
-  -F 'files=@./baker-street-v3.3.2.zip;type=application/zip'
+  -F 'files=@./baker-street-v3.3.1.zip;type=application/zip'
 ```
 
 Retain the returned skill ID and version. Retrieve

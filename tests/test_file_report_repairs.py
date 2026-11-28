@@ -36,6 +36,15 @@ class ReportFilingRepairTests(unittest.TestCase):
         charter = " ".join((ROOT / "references/charter.md").read_text().split())
         self.assertIn("If posting is authorised but pushing is not, post the same comments by hand without a push", charter)
 
+    def test_download_instructions_name_the_published_package(self):
+        for name in ("README.md", "docs/INSTALL.md"):
+            with self.subTest(name=name):
+                text = (ROOT / name).read_text()
+                self.assertIn("releases/tag/v3.3.1", text)
+                self.assertNotIn("releases/tag/v3.3.2", text)
+        guide = " ".join((ROOT / "docs/INSTALL.md").read_text().split())
+        self.assertIn("The report filer requires a reviewed source checkout", guide)
+
 
 class ReportFilingIntegrationRepairs(unittest.TestCase):
     """Exercise the filer against a disposable remote and the owned comment fake."""
