@@ -95,17 +95,17 @@ groups and Git support for explicit object-format discovery and initialization.
 These download instructions do not check those requirements.
 The host must supply them before the instruments can be used.
 
-Download `baker-street-v3.3.0.zip` and `SHA256SUMS` from the
-[v3.3.0 release](https://github.com/flyingrobots/baker-street/releases/tag/v3.3.0).
+Download `baker-street-v3.3.1.zip` and `SHA256SUMS` from the
+[v3.3.1 release](https://github.com/flyingrobots/baker-street/releases/tag/v3.3.1).
 With GitHub CLI, run in a new download directory:
 
 ```sh
-gh release download v3.3.0 --repo flyingrobots/baker-street --pattern 'baker-street-v3.3.0.zip' --pattern SHA256SUMS
+gh release download v3.3.1 --repo flyingrobots/baker-street --pattern 'baker-street-v3.3.1.zip' --pattern SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 
 Proceed only if the checksum command succeeds and reports
-`baker-street-v3.3.0.zip: OK`. If it fails, do not use the archive.
+`baker-street-v3.3.1.zip: OK`. If it fails, do not use the archive.
 
 The ZIP contains one `baker-street/` folder: the skill, its required resources,
 license, attribution, and per-file checksums. The automatically generated GitHub
@@ -124,7 +124,7 @@ For accounts with API Skills access, upload the same ZIP:
 ```sh
 curl --fail-with-body https://api.openai.com/v1/skills \
   -H "Authorization: Bearer $OPENAI_API_KEY" \
-  -F 'files=@./baker-street-v3.3.0.zip;type=application/zip'
+  -F 'files=@./baker-street-v3.3.1.zip;type=application/zip'
 ```
 
 Retain the returned skill ID and version. Retrieve
@@ -155,7 +155,7 @@ Follow the [minimal worked example](../examples/triage/README.md). To build the
 release locally, use a new output directory:
 
 ```sh
-python3 scripts/build_release.py --version 3.3.0 --out .runs/release-v3.3.0
+python3 scripts/build_release.py --version 3.3.1 --out .runs/release-v3.3.1
 ```
 
 The builder fails on missing required resources, symlinked inputs, or an existing
