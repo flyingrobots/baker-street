@@ -44,7 +44,8 @@ CREDENTIALS = [
     ('API key', re.compile(r'\bsk-[A-Za-z0-9_-]{20,}')),
 ]
 PRIVATE_PATHS = [
-    ('home path', re.compile(r'/(?:Users|home)/[^/\s`\'"]+')),
+    ('home path', re.compile(r'/(?:Users|home)/[^/\s`\'"]+', re.IGNORECASE)),
+    ('home path', re.compile(r'%2F(?:Users|home)%2F[^%\s`\'"]+', re.IGNORECASE)),
     ('home path', re.compile(r'\\/(?:Users|home)\\/[^/\\\s`\'"]+')),
     ('home path', re.compile(r'(?<![\w.~-])/root(?=/|$|[^\w.-])')),
     ('home path', re.compile(r'\b[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s`\'"]+')),

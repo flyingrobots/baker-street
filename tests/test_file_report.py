@@ -93,7 +93,11 @@ class FilerUnitTests(unittest.TestCase):
                      'cd /root/secrets',
                      '{"path": "\\/Users\\/alice\\/x"}',
                      'C:\\Users\\alice\\notes.txt',
-                     '~/.claude/projects/-Users-alice-git-x/log'):
+                     '~/.claude/projects/-Users-alice-git-x/log',
+                     'see /users/alice/notes',
+                     'see /USERS/alice/notes',
+                     'url %2FUsers%2Falice%2Fnotes',
+                     'file:///Users/alice/notes'):
             with self.subTest(text=text):
                 self.assertTrue(file_report.scan(text))
         self.assertEqual(file_report.scan('the /rooted tree and npm_test and glpat- docs'), [])
