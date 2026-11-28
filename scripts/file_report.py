@@ -120,9 +120,14 @@ def earlier_sections(body):
     return body.split(SECTIONS_START, 1)[1].rsplit(SECTIONS_END, 1)[0].strip('\n')
 
 
+def defuse(text):
+    """Supplied text with any Baker Street marker made inert, so a quotation cannot pass for the filer's own."""
+    return str(text).replace('<!-- baker-street:', '<!-- baker-street (quoted):')
+
+
 def cell(text):
     """A Changelog cell: one line, with its pipes escaped so the table keeps five columns."""
-    return re.sub(r'(?<!\\)\|', r'\\|', ' '.join(str(text).split()))
+    return re.sub(r'(?<!\\)\|', r'\\|', ' '.join(defuse(text).split()))
 
 
 def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row, sections=None, heading=None):
@@ -130,6 +135,7 @@ def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row,
     Changelog. For the report role, `sections` holds the earlier dated sections, kept as written; a new section
     carrying this filing's TL;DR and a link to its report is appended below them."""
     title = 'Baker Street: ' + TITLES.get(role, role)
+    tldr, report = defuse(tldr), defuse(report)
     links = '\n'.join('- [%s](%s)' % pair for pair in earlier) or '- none'
     changelog = '\n'.join([CHANGELOG_MARK, '## Changelog', '', CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
                           + ['| %s |' % ' | '.join(r) for r in list(rows) + [tuple(map(cell, row))]])

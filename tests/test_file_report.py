@@ -353,6 +353,24 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertIn(phrase, r.stderr)
         self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
 
+    def test_quoted_markers_in_a_tldr_or_report_cannot_disturb_the_kept_sections(self):
+        quoting = Path(self.tmp.name) / 'QUOTING.md'
+        quoting.write_text('The comment uses %s and %s and %s.\n'
+                           % (file_report.SECTIONS_START, file_report.SECTIONS_END, file_report.marker('report', 7)))
+        tldr = 'Round 1 quotes %s here.' % file_report.SECTIONS_END
+        self.assertEqual(self.run_filer('--role', 'report', '--tldr', tldr, report=quoting).returncode, 0)
+        [c] = self.comments()
+        kept = file_report.earlier_sections(c['body'])
+        self.assertEqual(kept.count('#### Round'), 1)
+        r = self.run_filer('--role', 'report', '--tldr', 'Round 2.', round_=2, report=quoting)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        [c] = self.comments()
+        after = file_report.earlier_sections(c['body'])
+        self.assertTrue(after.startswith(kept))
+        self.assertEqual(after.count('#### Round'), 2)
+        self.assertEqual(c['body'].count(file_report.SECTIONS_START), 1)
+        self.assertEqual(c['body'].count(file_report.SECTIONS_END), 1)
+
     def test_a_long_report_does_not_fill_the_report_comment(self):
         long_report = Path(self.tmp.name) / 'LONG.md'
         long_report.write_text('# Case\n\n' + 'y' * 60000 + '\n')
