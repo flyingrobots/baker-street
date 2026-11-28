@@ -496,7 +496,7 @@ def parse(argv):
 def clean_metadata(args, home):
     """Redact the fields that reach the comment or the commit, and refuse any that still hold a finding."""
     problems = []
-    for name in ('tldr', 'who', 'why', 'label'):
+    for name in ('repo', 'tldr', 'who', 'why', 'label'):
         value = getattr(args, name)
         if value is not None:
             value = redact(value, home)

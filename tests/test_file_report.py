@@ -788,6 +788,13 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn(token, r.stdout + r.stderr)
         self.assertIn('<GitHub token>', r.stderr)
 
+    def test_a_credential_in_the_repository_name_stops_the_filer(self):
+        token = 'ghp_' + 'R3p' * 12
+        r = subprocess.run([sys.executable, str(SCRIPT), '--repo', 'o/' + token, '--pr', '7', '--remote', str(self.remote),
+                            '--role', 'moriarty', '--round', '1', '--head', HEAD, '--report', str(self.report),
+                            '--tldr', 'T.', '--who', 'agent', '--why', 'review'], env=self.env, capture_output=True, text=True)
+        self.assert_refused_before_writing(r, 'credential')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
