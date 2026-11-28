@@ -35,8 +35,7 @@ CREDENTIALS = [
     ('API key', re.compile(r'\bsk-[A-Za-z0-9_-]{20,}')),
 ]
 PRIVATE_PATHS = [
-    ('home path', re.compile(r'/Users/[^/\s`\'"]+/')),
-    ('home path', re.compile(r'/home/[^/\s`\'"]+/')),
+    ('home path', re.compile(r'/(?:Users|home)/[^/\s`\'"]+')),
 ]
 TEMP = re.compile(r'(?:/private)?/(?:tmp|var/folders)/[^\s`\'")\]]*')
 
@@ -47,8 +46,9 @@ class Refused(Exception):
 
 def redact(text, home):
     """Machine paths become `~/` and `$TMPDIR/…`."""
-    if home and home != '/':
-        text = text.replace(home.rstrip('/') + '/', '~/')
+    home = (home or '').rstrip('/')
+    if home:
+        text = re.sub(re.escape(home) + r'(?![\w.-]*[\w-])', '~', text)
     return TEMP.sub('$TMPDIR/…', text)
 
 

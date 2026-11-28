@@ -61,6 +61,13 @@ class FilerUnitTests(unittest.TestCase):
         self.assertTrue(file_report.scan('see /home/someone/secret'))
         self.assertEqual(file_report.scan('design tokens.css and ~/git/x'), [])
 
+    def test_a_bare_home_directory_is_redacted_and_detected(self):
+        self.assertEqual(file_report.redact('cd /Users/someone; ls /Users/someone.', home='/Users/someone'),
+                         'cd ~; ls ~.')
+        self.assertEqual(file_report.redact('/Users/someonelse/x', home='/Users/someone'), '/Users/someonelse/x')
+        self.assertTrue(file_report.scan('HOME=/home/alice'))
+        self.assertTrue(file_report.scan('in /Users/alice'))
+
     def test_archive_paths(self):
         self.assertEqual(file_report.archive_path(3, 'moriarty'), 'round-3/moriarty.md')
         self.assertEqual(file_report.archive_path(1, 'watson', 'first'), 'round-1/watson-first.md')
