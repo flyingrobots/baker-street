@@ -133,6 +133,7 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
     files, skipped, problems = {}, [], []
 
     def add(dst, src):
+        problems.extend((dst, k, e) for k, e in scan(dst))
         raw = src.read_bytes()
         try:
             text = redact(raw.decode('utf-8'), home)
@@ -285,10 +286,28 @@ def parse(argv):
     return args
 
 
+def clean_metadata(args, home):
+    """Redact the fields that reach the comment or the commit, and refuse any that still hold a finding."""
+    problems = []
+    for name in ('tldr', 'who', 'why', 'label'):
+        value = getattr(args, name)
+        if value is not None:
+            value = redact(value, home)
+            setattr(args, name, value)
+            problems += [('--' + name, k, e) for k, e in scan(value)]
+    args.trailer = [redact(t, home) for t in args.trailer]
+    for t in args.trailer:
+        problems += [('--trailer', k, e) for k, e in scan(t)]
+    if problems:
+        lines = ['%s: %s (%s)' % p for p in problems]
+        raise Refused('refusing to publish: a credential or private path was found\n' + '\n'.join(lines))
+
+
 def main(argv=None):
     args = parse(argv)
     branch = 'baker-street/pr-%d' % args.pr
     try:
+        clean_metadata(args, os.environ.get('HOME', ''))
         files, skipped = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
                                  os.environ.get('HOME', ''), args.exclude, args.max_file_bytes)
     except Refused as e:

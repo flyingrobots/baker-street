@@ -229,6 +229,22 @@ class FilerEndToEndTests(unittest.TestCase):
             locked.chmod(0o755)
         self.assert_refused_before_writing(r, 'evidence')
 
+    def test_a_credential_in_any_published_field_stops_the_filer(self):
+        token = 'ghp_' + 'C' * 36
+        for flag in ('--tldr', '--who', '--why', '--trailer'):
+            with self.subTest(flag=flag):
+                self.assert_refused_before_writing(self.run_filer(flag, 'leaked ' + token), 'credential')
+
+    def test_a_credential_in_an_evidence_filename_stops_the_filer(self):
+        (self.evidence / ('ghp_' + 'D' * 36 + '.txt')).write_text('clean\n')
+        self.assert_refused_before_writing(self.run_filer(), 'credential')
+
+    def test_the_home_directory_in_a_published_field_is_redacted(self):
+        r = self.run_filer('--tldr', 'Ran from /Users/someone/git/x.')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        [c] = self.comments()
+        self.assertIn('**TL;DR.** Ran from ~/git/x.', c['body'])
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
