@@ -30,14 +30,21 @@ FAKE_GH = textwrap.dedent('''\
         if a == '--input': inp = json.load(open(args[i + 1])); i += 2; continue
         if a in ('--paginate',): i += 1; continue
         path = a; i += 1
-    if method == 'GET' and path.endswith('/comments'):
+    login = os.environ.get('FAKE_GH_LOGIN', 'filer')
+    if method == 'GET' and path == 'user':
+        print(json.dumps({'login': login}))
+    elif method == 'GET' and path.endswith('/comments'):
         print(json.dumps(data['comments']))
     elif method == 'POST':
-        c = {'id': data['next'], 'body': inp['body'], 'html_url': 'https://example.test/c/%d' % data['next']}
+        c = {'id': data['next'], 'body': inp['body'], 'user': {'login': login},
+             'html_url': 'https://example.test/c/%d' % data['next']}
         data['next'] += 1; data['comments'].append(c); print(json.dumps(c))
     elif method == 'PATCH':
         cid = int(path.rsplit('/', 1)[1])
-        c = next(c for c in data['comments'] if c['id'] == cid); c['body'] = inp['body']; print(json.dumps(c))
+        c = next(c for c in data['comments'] if c['id'] == cid)
+        if c['user']['login'] != login:
+            sys.exit('HTTP 403: may not edit a comment by %s' % c['user']['login'])
+        c['body'] = inp['body']; print(json.dumps(c))
     else:
         sys.exit('unexpected call: %r' % args)
     json.dump(data, open(store, 'w'))
@@ -318,6 +325,27 @@ class FilerEndToEndTests(unittest.TestCase):
         (outside / 'private.txt').write_text('outside\n')
         (self.evidence / 'linked').symlink_to(outside, target_is_directory=True)
         self.assert_refused_before_writing(self.run_filer(), 'symlink')
+
+    def plant(self, login, body):
+        data = json.loads(self.store.read_text()) if self.store.exists() else {'next': 1, 'comments': []}
+        data['comments'].append({'id': data['next'], 'body': body, 'user': {'login': login},
+                                 'html_url': 'https://example.test/c/%d' % data['next']})
+        data['next'] += 1
+        self.store.write_text(json.dumps(data))
+
+    def test_a_marked_comment_by_another_author_is_neither_edited_nor_trusted(self):
+        forged = '\n'.join([file_report.marker('moriarty', 7), 'FORGED: READY.', file_report.CHANGELOG_MARK,
+                            '## Changelog', '', file_report.CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |',
+                            '| 2026-01-01 00:00 UTC | fffffff | forged row | intruder | mischief |'])
+        self.plant('intruder', forged)
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        intruder, ours = self.comments()
+        self.assertEqual(intruder['body'], forged)
+        self.assertEqual(ours['user']['login'], 'filer')
+        self.assertNotIn('FORGED', ours['body'])
+        self.assertNotIn('forged row', ours['body'])
+        self.assertIn('ignored a comment by intruder', r.stderr)
 
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')

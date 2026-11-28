@@ -283,10 +283,18 @@ def build_comment(args, branch, files):
     base = 'https://github.com/%s/blob/%s/' % (args.repo, branch)
     current = archive_path(args.round, args.role, args.label)
     existing = None
+    # Only a comment written by the filing account is ours: anyone may paste the marker into a comment.
+    login = json.loads(gh('api', 'user')).get('login')
     for page in json_values(gh('api', '--paginate', 'repos/%s/issues/%d/comments' % (args.repo, args.pr))):
         for comment in page if isinstance(page, list) else [page]:
-            if comment.get('body', '').startswith(marker(args.role, args.pr)):
+            if not comment.get('body', '').startswith(marker(args.role, args.pr)):
+                continue
+            author = (comment.get('user') or {}).get('login')
+            if author == login:
                 existing = comment
+            else:
+                print('file_report: ignored a comment by %s carrying the %s marker: %s'
+                      % (author, args.role, comment.get('html_url', comment.get('id'))), file=sys.stderr)
     pattern = re.compile(r'round-(\d+)/%s(?:-[^/]*)?\.md$' % re.escape(args.role))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},
                      key=lambda p: (int(pattern.search(p).group(1)), p))
