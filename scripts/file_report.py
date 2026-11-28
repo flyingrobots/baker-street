@@ -144,6 +144,10 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
         problems.extend((dst, k, e) for k, e in scan(text))
         files[dst] = text.encode('utf-8')
 
+    try:
+        Path(report).read_bytes().decode('utf-8')
+    except UnicodeDecodeError as e:
+        raise Refused('refusing to archive: the report %s is not UTF-8 text (%s)' % (Path(report).name, e))
     add(archive_path(round_, role, label), report)
     if evidence:
         root = Path(evidence)

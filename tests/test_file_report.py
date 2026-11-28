@@ -195,6 +195,14 @@ class FilerEndToEndTests(unittest.TestCase):
                              check=True, capture_output=True).stdout
         self.assertEqual(out, b'\xff\x00binary')
 
+    def test_a_report_that_is_not_utf8_stops_the_filer_before_any_push(self):
+        self.report.write_bytes(b'# Moriarty\n\xff\n')
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('UTF-8', r.stderr)
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        self.assertEqual(self.comments(), [])
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
