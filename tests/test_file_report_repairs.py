@@ -54,6 +54,19 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
         self.assertIn("already filed", preview.stderr)
         self.assertEqual(self.fixture.comments(), before)
 
+    def test_evidence_citations_retain_their_distinct_archive_paths(self):
+        paths = [self.fixture.evidence / name / "result.txt" for name in ("first", "second")]
+        for path in paths:
+            path.parent.mkdir()
+            path.write_text("The observed result.\n")
+        self.fixture.report.write_text("First: %s\nSecond: %s\n" % tuple(paths))
+        result = self.fixture.run_filer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = filer_fixtures.git("--git-dir", str(self.fixture.remote), "show", "baker-street/pr-7:round-1/moriarty.md")
+        self.assertIn("round-1/evidence/moriarty/first/result.txt", report)
+        self.assertIn("round-1/evidence/moriarty/second/result.txt", report)
+        self.assertNotIn(str(self.fixture.evidence), report)
+
     def test_omitted_large_files_have_an_archived_record(self):
         (self.fixture.evidence / "oversized.log").write_text("x" * 32)
         result = self.fixture.run_filer("--max-file-bytes", "16")
