@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class InstallWorkflowTests(unittest.TestCase):
-    """Examine the actual workflow's conventional job-level environment mappings."""
+    """Examine workflow and job environment mappings and installation directions."""
 
     def test_download_instructions_require_checksum_verification(self) -> None:
         """Verify the named archive before the reader proceeds to its use."""
@@ -17,16 +17,18 @@ class InstallWorkflowTests(unittest.TestCase):
         self.assertIn("shasum -a 256 -c SHA256SUMS", section)
         self.assertNotIn("download and extraction instructions", section)
 
-    def test_job_environment_does_not_use_the_step_only_runner_context(self) -> None:
+    def test_workflow_and_job_environments_refuse_the_runner_context(self) -> None:
         """GitHub rejects runner expressions before jobs exist at this scope."""
         source = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        inside = False
+        env_indent: int | None = None
         for line in source.splitlines():
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
             indentation = len(line) - len(line.lstrip())
-            if indentation <= 4:
-                inside = line == "    env:"
-            if inside:
+            if env_indent is not None and indentation <= env_indent:
+                env_indent = None
+            if line.strip() == "env:" and indentation in {0, 4}:
+                env_indent = indentation
+            elif env_indent is not None:
                 with self.subTest(line=line):
-                    self.assertNotRegex(line, r"\$\{\{\s*runner\.")
+                    self.assertNotRegex(line, r"\$\{\{[^}]*\brunner\.")
