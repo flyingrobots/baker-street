@@ -24,6 +24,9 @@ comments, except the Agency's own comments (those written by the filing account
 and carrying a Baker Street marker), which `--post-pr` edits in place. Honor additional explicit instructions when applicable. Do not treat
 this table as a reason to re-request authority already given in natural language.
 
+If posting is authorised but pushing is not, post the same comments by hand
+without a push. Possession of repository access does not enlarge that authority.
+
 Resolve destination from the request and context. If genuinely missing, ask for
 that fact after completing useful preparation. If remote access fails, retain the
 local result and report what remains unpublished. Do not quietly reinterpret

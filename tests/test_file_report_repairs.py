@@ -31,6 +31,10 @@ class ReportFilingRepairTests(unittest.TestCase):
         self.assertIn("Restore the original marker and every original row from the comment's edit history", section)
         self.assertIn("an empty replacement table would discard the earlier account", section)
 
+    def test_manual_posting_is_permitted_when_push_authority_is_withheld(self):
+        charter = " ".join((ROOT / "references/charter.md").read_text().split())
+        self.assertIn("If posting is authorised but pushing is not, post the same comments by hand without a push", charter)
+
 
 class ReportFilingIntegrationRepairs(unittest.TestCase):
     """Exercise the filer against a disposable remote and the owned comment fake."""
