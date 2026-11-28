@@ -111,6 +111,13 @@ class FilerUnitTests(unittest.TestCase):
         self.assertEqual(file_report.archive_path(3, 'moriarty'), 'round-3/moriarty.md')
         self.assertEqual(file_report.archive_path(1, 'watson', 'first'), 'round-1/watson-first.md')
 
+    def test_the_comment_limit_is_kept_in_bytes_as_well_as_characters(self):
+        report = 'é' * 40000   # 40,000 characters, 80,000 UTF-8 bytes
+        body = file_report.render_comment(role='moriarty', repo='o/r', pr=7, tldr='T.', report=report,
+                                          report_url='u', earlier=[], rows=[], row=('t', 'h', 'w', 'a', 'y'))
+        self.assertLess(len(body.encode('utf-8')), file_report.COMMENT_LIMIT)
+        self.assertIn('[the full report](u)', body)
+
     def test_changelog_rows_survive_an_edit_and_one_is_appended(self):
         body = file_report.render_comment(
             role='holmes', repo='o/r', pr=7, tldr='First.', report='Report one.', report_url='u1',

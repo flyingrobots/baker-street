@@ -134,6 +134,11 @@ def cell(text):
     return re.sub(r'(?<!\\)\|', r'\\|', ' '.join(defuse(text).split()))
 
 
+def fits(body):
+    """Within GitHub's comment limit, counted in UTF-8 bytes: never fewer than characters, so either reading holds."""
+    return len(body.encode('utf-8')) < COMMENT_LIMIT
+
+
 def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row, sections=None, heading=None):
     """The role's comment: a TL;DR, the latest report (inline when it fits), links to the other reports, and the
     Changelog. For the report role, `sections` holds the earlier dated sections, kept as written; a new section
@@ -157,10 +162,10 @@ def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row,
             links, '', inline, ''] + kept + [changelog, ''])
 
     full = body('<details><summary>Latest report</summary>\n\n%s\n\n</details>' % report)
-    if len(full) < COMMENT_LIMIT:
+    if fits(full):
         return full
     short = body('The latest report is too long for a comment; read [the full report](%s).' % report_url)
-    if len(short) < COMMENT_LIMIT:
+    if fits(short):
         return short
     raise RuntimeError('the %s comment would pass GitHub\'s %d-character limit even without the latest report; '
                        'its earlier sections are kept as written, so nothing was filed' % (role, COMMENT_LIMIT))
