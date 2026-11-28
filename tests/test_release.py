@@ -62,6 +62,16 @@ class ReleaseTests(unittest.TestCase):
             with zipfile.ZipFile(archive) as bundle:
                 self.assertIn('baker-street/scripts/ledger.py', bundle.namelist())
 
+    def test_every_script_the_skill_prescribes_is_shipped(self):
+        import re
+        named = set()
+        for doc in ('SKILL.md', 'references/core.md', 'references/records.md',
+                    'references/charter.md', 'references/stateful-code-review.md'):
+            named |= set(re.findall(r'scripts/[a-z_]+\.py', (ROOT / doc).read_text(encoding='utf-8')))
+        self.assertIn('scripts/file_report.py', named)
+        missing = sorted(n for n in named if n not in release.SKILL_FILES and n != 'scripts/build_release.py')
+        self.assertEqual(missing, [])
+
     def test_archive_does_not_depend_on_source_timestamps(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self.source(tmp)

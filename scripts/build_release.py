@@ -16,6 +16,7 @@ SKILL_FILES = (
     'references/stateful-code-review.md',
     'roles/holmes.md', 'roles/watson.md', 'roles/moriarty.md', 'roles/checker.md',
     'scripts/build_packet.py', 'scripts/ledger.py', 'scripts/run_mutant.py', 'scripts/build_case.py',
+    'scripts/file_report.py',
 )
 
 
