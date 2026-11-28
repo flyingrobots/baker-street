@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import unittest
 
 import test_file_report as filer_fixtures
@@ -66,6 +67,16 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
         self.assertIn("round-1/evidence/moriarty/first/result.txt", report)
         self.assertIn("round-1/evidence/moriarty/second/result.txt", report)
         self.assertNotIn(str(self.fixture.evidence), report)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "A named-pipe capability is required")
+    def test_an_explicitly_excluded_fifo_is_not_admitted_or_opened(self):
+        os.mkfifo(self.fixture.evidence / "ignored.pipe")
+        files, skipped, redactions = file_report.collect(
+            self.fixture.report, self.fixture.evidence, "moriarty", 1, None,
+            "/Users/someone", ["*.pipe", "copy"], 1024)
+        self.assertNotIn("round-1/evidence/moriarty/ignored.pipe", files)
+        self.assertIn("round-1/evidence/moriarty/probes/attack.ts", files)
+        self.assertEqual(skipped, [])
 
     def test_omitted_large_files_have_an_archived_record(self):
         (self.fixture.evidence / "oversized.log").write_text("x" * 32)
