@@ -9,6 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 class InstallWorkflowTests(unittest.TestCase):
     """Examine workflow and job environment mappings and installation directions."""
 
+    def test_tool_preparation_records_the_runtime_trust_boundary(self) -> None:
+        """Hash-checked Python packages do not pin the external Node runtime."""
+        guide = (ROOT / "verification/INSTALLATION.md").read_text(encoding="utf-8")
+        self.assertIn("Node.js is not pinned by `requirements.txt`", guide)
+        self.assertIn("bundled Pyright", guide)
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertNotIn("Prepare the pinned examination tools", workflow)
+
     def test_download_instructions_require_checksum_verification(self) -> None:
         """Verify the named archive before the reader proceeds to its use."""
         source = (ROOT / "docs/INSTALL.md").read_text(encoding="utf-8")

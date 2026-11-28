@@ -12,6 +12,18 @@ Pyright `1.1.407` and Coverage.py `7.11.0`. The installation command itself requ
 Python `3.10` or later and the documented POSIX operations. Tool preparation is a
 separate operation using the hashed `requirements.txt`; tests install nothing.
 
+The hashes admit the Python distribution files, not every runtime they may use.
+Node.js is not pinned by `requirements.txt`. The installed `pyright` wrapper
+version `1.1.407` ordinarily selects its bundled Pyright code, whose bytes are
+included in the admitted Python distribution. Its `node.py` selects an available
+`nodejs_wheel`, then a host Node installation, and otherwise provisions Node
+through `nodeenv`. Those external runtime bytes are not covered by these hashes.
+If the bundled code is absent, disabled, or a different version is requested,
+`_utils.py` can instead obtain Pyright through `npm install`; those downloads
+likewise fall outside the Python hash check. The CI job therefore relies on its
+runner's Node installation and the wrapper's selection rules. This is a retained
+trust boundary, not a claim of a fully hash-pinned toolchain.
+
 From the repository root:
 
 ```sh
