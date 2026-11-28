@@ -33,8 +33,18 @@ FAKE_GH = textwrap.dedent('''\
     login = os.environ.get('FAKE_GH_LOGIN', 'filer')
     if method == 'GET' and path == 'user':
         print(json.dumps({'login': login}))
+    elif method == 'GET' and '/issues/comments/' in path:
+        cid = int(path.rsplit('/', 1)[1])
+        print(json.dumps(next(c for c in data['comments'] if c['id'] == cid)))
     elif method == 'GET' and path.endswith('/comments'):
         print(json.dumps(data['comments']))
+        hook = os.environ.get('FAKE_GH_AFTER_LIST')
+        if hook and not os.path.exists(hook + '.done'):
+            open(hook + '.done', 'w').close()
+            json.dump(data, open(store, 'w'))
+            import subprocess
+            subprocess.run([sys.executable, hook, store], check=True)
+            sys.exit(0)
     elif method == 'POST':
         c = {'id': data['next'], 'body': inp['body'], 'user': {'login': login},
              'html_url': 'https://example.test/c/%d' % data['next']}
@@ -383,6 +393,26 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertIn('**TL;DR.** Holmes.', holmes['body'])
         self.assertTrue(report['body'].startswith(file_report.marker('report', 7)))
         self.assertIn('**TL;DR.** Decision.', report['body'])
+
+    def test_a_section_added_by_an_overlapping_filing_is_kept(self):
+        self.assertEqual(self.run_filer('--role', 'report', '--tldr', 'Round 1.').returncode, 0)
+        hook = Path(self.tmp.name) / 'overlap.py'
+        hook.write_text(textwrap.dedent('''\
+            import json, sys
+            store = sys.argv[1]
+            data = json.load(open(store))
+            c = data['comments'][0]
+            end = %r
+            c['body'] = c['body'].replace(end, '\\n#### Round 1 (other), filed by a second filer\\n' + end, 1)
+            json.dump(data, open(store, 'w'))
+        ''') % file_report.SECTIONS_END)
+        self.env['FAKE_GH_AFTER_LIST'] = str(hook)
+        r = self.run_filer('--role', 'report', '--tldr', 'Round 2.', round_=2)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        [c] = self.comments()
+        kept = file_report.earlier_sections(c['body'])
+        self.assertIn('filed by a second filer', kept)
+        self.assertIn('#### Round 2', kept)
 
     def test_a_long_report_does_not_fill_the_report_comment(self):
         long_report = Path(self.tmp.name) / 'LONG.md'

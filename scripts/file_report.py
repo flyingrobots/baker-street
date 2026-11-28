@@ -374,7 +374,15 @@ def build_comment(args, branch, files):
     return existing, body
 
 
-def post_comment(args, existing, body):
+def post_comment(args, branch, files, existing, body):
+    """Create the comment, or edit it; if another filing changed it after it was read, rebuild from the fresh copy
+    so that filing's sections and Changelog rows are kept. (A change in the moment between this read and the edit
+    can still be lost; GitHub offers no conditional edit.)"""
+    if existing:
+        fresh = json.loads(gh('api', 'repos/%s/issues/comments/%d' % (args.repo, existing['id'])))
+        if fresh.get('body') != existing.get('body'):
+            args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
+            existing, body = build_comment(args, branch, files)
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump({'body': body}, f)
     try:
@@ -475,7 +483,7 @@ def main(argv=None):
         for rel in skipped:
             print('left out (over --max-file-bytes): ' + rel)
         if args.role in COMMENT_ROLES:
-            print('comment: ' + post_comment(args, existing, body))
+            print('comment: ' + post_comment(args, branch, files, existing, body))
     except RuntimeError as e:
         print('file_report: %s' % e, file=sys.stderr)
         return 2
