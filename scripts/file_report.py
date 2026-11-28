@@ -229,6 +229,7 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
 
         for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
             dirnames[:] = sorted(d for d in dirnames if not any(fnmatch.fnmatch(d, p) for p in excludes))
+            filenames = [n for n in filenames if not any(fnmatch.fnmatch(n, p) for p in excludes)]
             for name in dirnames + filenames:
                 if (Path(dirpath) / name).is_symlink():
                     # A link may lead anywhere on the machine; its target was never chosen as evidence.

@@ -547,6 +547,14 @@ class FilerEndToEndTests(unittest.TestCase):
         log = git('--git-dir', str(self.remote), 'log', '--format=%s', 'baker-street/pr-7')
         self.assertIn('rival', log)
 
+    def test_exclude_also_leaves_out_a_symlinked_file(self):
+        outside = Path(self.tmp.name) / 'outside.txt'
+        outside.write_text('outside\n')
+        (self.evidence / 'probes' / 'shortcut.lnk').symlink_to(outside)
+        r = self.run_filer('--exclude', '*.lnk')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(any(f.endswith('.lnk') for f in self.branch_files()))
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
