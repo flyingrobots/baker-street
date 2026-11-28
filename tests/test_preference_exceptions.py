@@ -235,6 +235,22 @@ class PreferenceCheckTests(unittest.TestCase):
             ):
                 check_exceptions(root, document, config, TODAY)
 
+    def test_flake8_file_alias_cannot_escape_registration(self) -> None:
+        """Ruff honours the flake8 spelling of a file-wide waiver."""
+        for comment in ("# flake8: noqa", "# flake8: noqa: S603"):
+            with (
+                self.subTest(comment=comment),
+                self.assertRaisesRegex(
+                    PreferenceCheckError, "unsupported_source_suppression"
+                ),
+            ):
+                source_exceptions(
+                    {
+                        "example.py": comment
+                        + "\nimport subprocess\nsubprocess.run(arguments)\n"
+                    }
+                )
+
     def test_embedded_effective_suppression_cannot_escape_registration(self) -> None:
         """Ruff accepts an embedded noqa; the prescribed form still forbids it."""
         for comment in (
