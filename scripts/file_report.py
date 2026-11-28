@@ -480,6 +480,9 @@ def parse(argv):
     p.add_argument('--remote', help='push URL; default https://github.com/<repo>.git')
     p.add_argument('--dry-run', action='store_true', help='print what would be committed and posted; write nothing')
     args = p.parse_args(argv)
+    if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+', args.repo)
+            or args.repo.rsplit('/', 1)[-1] in ('.', '..')):
+        p.error('--repo must name one repository as owner/name')
     if not FULL_ID.fullmatch(args.head):
         p.error('--head must be a full lowercase commit ID')
     if args.role in COMMENT_ROLES and not args.tldr:

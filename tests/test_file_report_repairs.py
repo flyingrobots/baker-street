@@ -1,0 +1,20 @@
+"""Retain the outstanding report-filing review witnesses."""
+
+import contextlib
+import io
+import unittest
+
+from test_file_report import HEAD, file_report
+
+
+class ReportFilingRepairTests(unittest.TestCase):
+    """Validate public inputs before they can become published metadata."""
+
+    def test_repository_argument_requires_an_owner_and_name(self):
+        for repository in ("/home/bob/notes", r"C:\Users\bob", "-Users-bob-", "owner", "owner/repo/extra", "owner/.."):
+            with self.subTest(repository=repository):
+                arguments = ["--repo=" + repository, "--pr", "7", "--role", "case", "--round", "1",
+                             "--head", HEAD, "--report", "unused.md", "--who", "examiner", "--why", "review"]
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refused:
+                    file_report.parse(arguments)
+                self.assertEqual(refused.exception.code, 2)
