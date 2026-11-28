@@ -137,8 +137,8 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
         try:
             text = redact(raw.decode('utf-8'), home)
         except UnicodeDecodeError:
-            text = raw.decode('latin-1')
-            problems.extend((dst, k, e) for k, e in scan(text) if k.startswith('credential'))
+            # Undecodable bytes cannot be redacted without altering them: refuse any finding, keep safe bytes.
+            problems.extend((dst, k, e) for k, e in scan(raw.decode('latin-1')))
             files[dst] = raw
             return
         problems.extend((dst, k, e) for k, e in scan(text))

@@ -179,6 +179,22 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
         self.assertEqual(self.comments(), [])
 
+    def test_a_private_path_in_undecodable_evidence_stops_the_filer(self):
+        (self.evidence / 'probes' / 'dump.bin').write_bytes(b'\xff /Users/another-person/private/workspace.txt')
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('home path', r.stderr)
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        self.assertEqual(self.comments(), [])
+
+    def test_safe_undecodable_evidence_is_archived_byte_for_byte(self):
+        (self.evidence / 'probes' / 'dump.bin').write_bytes(b'\xff\x00binary')
+        self.assertEqual(self.run_filer().returncode, 0)
+        out = subprocess.run(['git', '--git-dir', str(self.remote), 'show',
+                              'baker-street/pr-7:round-1/evidence/moriarty/probes/dump.bin'],
+                             check=True, capture_output=True).stdout
+        self.assertEqual(out, b'\xff\x00binary')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
