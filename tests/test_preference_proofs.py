@@ -18,10 +18,25 @@ from verification.preference_proofs import (
     load_json,
     read_text,
 )
+from verification.preference_suppressions import source_exceptions
 
 
 class PreferenceCheckTests(unittest.TestCase):
     """Examine the named admission obligations with fixed independent inputs."""
+
+    def test_pyright_diagnostic_directives_cannot_escape_registration(self) -> None:
+        """File-wide checker switches must not conceal unregistered allowances."""
+        for comment in (
+            "# pyright: reportReturnType=false",
+            "# pyright: reportAssignmentType=none",
+        ):
+            with (
+                self.subTest(comment=comment),
+                self.assertRaisesRegex(
+                    PreferenceCheckError, "unsupported_source_suppression"
+                ),
+            ):
+                source_exceptions({"example.py": comment + "\n"})
 
     def test_proof_read_is_bounded_regular_and_utf8(self) -> None:
         """No directory, symlink, oversized or undecodable proof is admitted."""
