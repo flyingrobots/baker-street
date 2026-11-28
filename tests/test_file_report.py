@@ -366,6 +366,36 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertFalse(any(f.endswith('.zip') for f in self.branch_files()))
         self.assertIn('round-1/evidence/moriarty/probes/attack.ts', self.branch_files())
 
+    def test_a_second_unlabelled_filing_cannot_replace_the_first(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        first = git('--git-dir', str(self.remote), 'show', 'baker-street/pr-7:round-1/moriarty.md')
+        self.report.write_text('# Moriarty\n\nA different account.\n')
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('already filed', r.stderr)
+        self.assertEqual(git('--git-dir', str(self.remote), 'show', 'baker-street/pr-7:round-1/moriarty.md'), first)
+        self.assertEqual(len(file_report.parse_changelog(self.comments()[0]['body'])), 1)
+
+    def test_an_identical_filing_may_be_run_again(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_label_that_could_leave_the_branch_is_refused(self):
+        for label in ('../escape', 'a/b', '..'):
+            with self.subTest(label=label):
+                r = self.run_filer('--label', label)
+                self.assertEqual(r.returncode, 2, r.stdout)
+                self.assertIn('--label', r.stderr)
+                self.assertEqual(self.comments(), [])
+
+    def test_an_evidence_file_shaped_like_a_report_is_not_listed_as_one(self):
+        (self.evidence / 'round-1').mkdir()
+        (self.evidence / 'round-1' / 'moriarty.md').write_text('an exhibit, not a report\n')
+        self.assertEqual(self.run_filer(round_=2).returncode, 0)
+        [c] = self.comments()
+        self.assertIn('Earlier reports:\n- none', c['body'])
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

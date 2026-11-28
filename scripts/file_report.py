@@ -26,6 +26,7 @@ COMMENT_ROLES = ('holmes', 'watson', 'moriarty', 'report')
 ARCHIVE_ROLES = ('checker', 'blind_pass', 'case')
 TITLES = {'holmes': 'Holmes', 'watson': 'Watson', 'moriarty': 'Moriarty', 'report': 'report'}
 EXCLUDES = ('.git', 'node_modules', 'copy', 'base-copy', 'tree-*', 'subject')
+LABEL = re.compile(r'(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9 ._-]*')
 FULL_ID = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
 CHANGELOG_HEADER = '| Timestamp | HEAD SHA | What changed? | Who did it? | Why? |'
 CHANGELOG_MARK = '<!-- baker-street:changelog -->'
@@ -268,6 +269,12 @@ def archive(args, files, branch):
                 git(tmp, 'checkout', '-q', '--orphan', branch)
             for path, data in files.items():
                 target = Path(tmp) / path
+                if target.exists() and target.read_bytes() != data:
+                    # A filed report is testimony: a different account goes under a new --label, never over it.
+                    raise RuntimeError('%s is already filed on %s with different contents; file the new account '
+                                       'under its own --label (for example first, repairs)' % (path, branch))
+            for path, data in files.items():
+                target = Path(tmp) / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
             tracked = [p for p in git(tmp, 'ls-files', '-z').split('\0') if p] if exists else []
@@ -304,7 +311,7 @@ def build_comment(args, branch, files):
             else:
                 print('file_report: ignored a comment by %s carrying the %s marker: %s'
                       % (author, args.role, comment.get('html_url', comment.get('id'))), file=sys.stderr)
-    pattern = re.compile(r'round-(\d+)/%s(?:-[^/]*)?\.md$' % re.escape(args.role))
+    pattern = re.compile(r'^round-(\d+)/%s(?:-[^/]*)?\.md$' % re.escape(args.role))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},
                      key=lambda p: (int(pattern.search(p).group(1)), p))
     row = (datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), args.head[:7],
@@ -356,6 +363,9 @@ def parse(argv):
         p.error('--head must be a full lowercase commit ID')
     if args.role in COMMENT_ROLES and not args.tldr:
         p.error('--tldr is required for role %s' % args.role)
+    if args.label is not None and not LABEL.fullmatch(args.label):
+        p.error('--label must be letters, digits, spaces, dots, dashes or underscores, start with a letter or digit, '
+                'and contain no "/" or ".."')
     if args.round < 1 or args.pr < 1:
         p.error('--round and --pr must be positive')
     args.remote = args.remote or 'https://github.com/%s.git' % args.repo
