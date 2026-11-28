@@ -336,7 +336,8 @@ def archive(args, files, branch):
                 target.write_bytes(data)
             tracked = [p for p in git(tmp, 'ls-files', '-z').split('\0') if p] if exists else []
             (Path(tmp) / 'README.md').write_text(render_index(args.repo, args.pr, set(tracked) | set(files)))
-            git(tmp, 'add', '-A')
+            # Every collected file is staged, whatever ignore rules the evidence or the user's config carry.
+            git(tmp, '-c', 'core.excludesFile=', 'add', '-A', '--force')
             if not git(tmp, 'status', '--porcelain').strip():
                 return git(tmp, 'rev-parse', 'HEAD').strip()
             git(tmp, 'commit', '-q', '-m', commit_message(args, files))

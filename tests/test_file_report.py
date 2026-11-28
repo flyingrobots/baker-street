@@ -646,6 +646,12 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertIn('not written by', r.stderr)
         self.assertEqual(git('--git-dir', str(self.remote), 'show', 'baker-street/pr-7:README.md'), 'A branch kept by hand.\n')
 
+    def test_a_gitignore_in_the_evidence_cannot_drop_files(self):
+        (self.evidence / '.gitignore').write_text('*.log\n')
+        (self.evidence / 'probes' / 'probe.log').write_text('the output that supports the finding\n')
+        self.assertEqual(self.run_filer().returncode, 0)
+        self.assertIn('round-1/evidence/moriarty/probes/probe.log', self.branch_files())
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
