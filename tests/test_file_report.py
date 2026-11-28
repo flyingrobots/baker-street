@@ -245,6 +245,18 @@ class FilerEndToEndTests(unittest.TestCase):
         [c] = self.comments()
         self.assertIn('**TL;DR.** Ran from ~/git/x.', c['body'])
 
+    def test_two_labelled_reports_in_one_round_keep_their_own_evidence(self):
+        result = self.evidence / 'probes' / 'result.txt'
+        result.write_text('first findings\n')
+        self.assertEqual(self.run_filer('--label', 'first').returncode, 0)
+        result.write_text('repaired findings\n')
+        self.assertEqual(self.run_filer('--label', 'repairs').returncode, 0)
+
+        def show(path):
+            return git('--git-dir', str(self.remote), 'show', 'baker-street/pr-7:' + path)
+        self.assertEqual(show('round-1/evidence/moriarty-first/probes/result.txt'), 'first findings\n')
+        self.assertEqual(show('round-1/evidence/moriarty-repairs/probes/result.txt'), 'repaired findings\n')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

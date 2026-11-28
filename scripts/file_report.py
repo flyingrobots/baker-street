@@ -169,7 +169,7 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
                 if src.stat().st_size > max_bytes:
                     skipped.append(rel)
                     continue
-                add('round-%d/evidence/%s/%s' % (round_, role, rel), src)
+                add('round-%d/evidence/%s%s/%s' % (round_, role, '-' + label if label else '', rel), src)
     if problems:
         lines = ['%s: %s (%s)' % p for p in problems]
         raise Refused('refusing to archive: a credential or private path was found\n' + '\n'.join(lines))
