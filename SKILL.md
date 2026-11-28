@@ -233,19 +233,17 @@ Preserve earlier findings and label each reassessment's actual exposure. If no
 fresh context is available, record the pass as not performed and keep that
 coverage limit visible in the decision.
 Verify evidence links resolve. A concise public summary links or encloses the
-full case. For a case posted to a GitHub pull request, ordinarily include the
-reports actually produced in separate `<details>` sections, using the public
-report form in records. Preserve corrections and redactions; do not invent
-absent testimony or publish private evidence. Publish only as authorized.
+full case. Preserve corrections and redactions; do not invent absent testimony.
+Publish only as authorized.
 
 A review posted to a pull request keeps one top-level report comment and one
 comment for each of Holmes, Watson and Moriarty that has testified. Each is
-edited in place and never posted twice. The report comment carries the
-decision of every round, the canonical case, and the latest checker and
-blind-pass reports; each role's comment carries that role's latest report
-and links to its earlier ones. Each reassessment, repair or decision appends a
-dated section to the report comment below the earlier ones, which stay as
-written.
+edited in place and never posted twice by the filing account. Each role's
+comment carries that role's latest report and links to its earlier ones. The
+report comment shows the latest case and links every report on the branch,
+including the checker, blind-pass and case reports. Below them it keeps a dated
+section for each filing, with each round's TL;DR, stating that round's decision,
+and a link to its report. Earlier sections stay as written.
 
 Every report and the investigators' evidence (probes, inputs, commands, outputs
 and any tests Moriarty writes) go on the pull request's evidence branch,
@@ -254,12 +252,34 @@ One comment cannot hold every report: GitHub limits a comment to 65,536
 characters. Copies of the source tree stay out; they are the repository at the
 reviewed head.
 
-File every report with `scripts/file_report.py`. It redacts machine paths,
-refuses a credential or an unredacted home path, commits the report and its
-evidence to the evidence branch without force, then creates or edits the
-role's comment. Archive-only roles (checker, blind pass, case) are committed
-without a comment; the front office files its report comment with role
-`report`. Run it with `--dry-run` first when unsure.
+The evidence branch is as visible as the repository: on a public repository
+anyone may read it, and deleting the branch later does not recall copies already
+fetched. Withhold private material: secrets, personal data, a client's papers,
+and anything the user has not cleared for that audience. Name what was withheld
+in the report. The filer refuses credentials and home paths it recognizes, but
+the scan is a backstop for common forms, not the privacy check.
+
+File every report with `scripts/file_report.py`. It redacts machine paths and
+refuses, before anything is written, a credential or home path it recognizes, a
+symlink, an unreadable file, or evidence that is not UTF-8 text (leave such files
+out with `--exclude`). It builds the role's comment first, commits the report and
+its evidence to the evidence branch without force, then creates or edits the
+comment, editing only a comment written by the filing account. Archive-only roles
+(`checker`, `blind_pass` and `case`) are committed without a comment; the front
+office files its report comment with role `report`. Run it with `--dry-run` first
+when unsure.
+
+File two reports of one role in one round under distinct labels: Watson's first
+deposition with `--label first` and his recall with `--label repairs`, and a
+second report of any other role with its own label. The filer refuses to replace
+a filed report with different contents. If the push succeeded but the comment
+failed, run the same command again; an identical filing is accepted.
+
+The filer needs Git, an authenticated GitHub CLI, network access, and push
+access to the pull request's repository. Without push access, or without
+authority to push, post the report comment by hand with the reports in separate
+`<details>` sections, say that the evidence branch was not written, and keep the
+evidence in the case store.
 
 ```bash
 python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --round 2 \

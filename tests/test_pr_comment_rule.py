@@ -47,5 +47,48 @@ class PullRequestCommentRuleTests(unittest.TestCase):
         self.assertIn('file each report with `scripts/file_report.py`', records)
 
 
+class PullRequestPostingRepairTests(unittest.TestCase):
+    """Repairs W-R-5, W-R-7, W-R-8 and W-R-9 of case BS-2026-11-27-PR39-R1."""
+
+    def setUp(self):
+        self.section = words('SKILL.md').split('## 5.', 1)[1].split('## 6.', 1)[0]
+
+    def test_the_superseded_details_rule_is_gone(self):
+        self.assertNotIn('ordinarily include the reports actually produced in separate `<details>` sections', self.section)
+
+    def test_the_branch_is_public_and_the_scan_only_a_backstop(self):
+        self.assertIn('The evidence branch is as visible as the repository', self.section)
+        self.assertIn('deleting the branch later does not recall copies already fetched', self.section)
+        self.assertIn('Withhold private material', self.section)
+        self.assertIn('the scan is a backstop for common forms, not the privacy check', self.section)
+        self.assertIn('backstop', words('README.md'))
+
+    def test_two_reports_of_one_role_in_a_round_take_labels(self):
+        self.assertIn('`--label first`', self.section)
+        self.assertIn('`--label repairs`', self.section)
+
+    def test_the_report_comment_records_each_round_and_links_every_report(self):
+        self.assertIn("each round's TL;DR, stating that round's decision", self.section)
+        self.assertIn('links every report on the branch, including the checker, blind-pass and case reports', self.section)
+        records = words('references/records.md')
+        self.assertIn('links every round\'s checker, blind-pass and case reports', records)
+
+    def test_archive_roles_are_named_as_the_filer_accepts_them(self):
+        self.assertIn('`checker`, `blind_pass` and `case`', self.section)
+
+    def test_requirements_recovery_and_the_route_without_push_access(self):
+        self.assertIn('Without push access', self.section)
+        self.assertIn('run the same command again', self.section)
+        install = words('docs/INSTALL.md')
+        self.assertIn('an authenticated GitHub CLI (`gh`)', install)
+        self.assertIn('push access to the pull request', install)
+
+    def test_the_charter_permits_editing_only_the_agencys_own_comments(self):
+        charter = words('references/charter.md')
+        self.assertIn("except the Agency's own comments, which `--post-pr` edits in place", charter)
+        records = words('references/records.md')
+        self.assertIn('private probes are withheld and named', records)
+
+
 if __name__ == '__main__':
     unittest.main()

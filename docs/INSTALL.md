@@ -11,6 +11,12 @@ groups and Git support for explicit object-format discovery and initialization.
 These download and extraction instructions do not check those requirements.
 The host must supply them before the instruments can be used.
 
+The report filer, `scripts/file_report.py`, also requires Git, an authenticated
+GitHub CLI (`gh`), network access, and push access to the pull request's
+repository, where it writes the evidence branch `baker-street/pr-<N>`. That
+branch is as visible as the repository. Without push access, the skill directs
+the reviewer to post the report comment by hand.
+
 Download `baker-street-v3.3.2.zip` and `SHA256SUMS` from the
 [v3.3.2 release](https://github.com/flyingrobots/baker-street/releases/tag/v3.3.2).
 With GitHub CLI, run in a new download directory:

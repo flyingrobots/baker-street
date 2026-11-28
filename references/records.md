@@ -280,9 +280,10 @@ for evidence. Keep the executive finding to three sentences; avoid repeating
 whole Repair Menus in public comments.
 
 For a case posted to a GitHub pull request, file each report with `scripts/file_report.py`:
-the report comment carries the concise decision, the canonical case and the
-latest checker and blind-pass reports; each testifying role's comment carries
-its latest report; every report and the evidence are on the evidence branch. Identify each report and its actual author or
+the report comment carries each round's concise decision and the latest case, and
+links every round's checker, blind-pass and case reports; each testifying role's
+comment carries its latest report; every report and the evidence fit for the
+repository's audience are on the evidence branch. Identify each report and its actual author or
 reviewer basis. Keep Watson's frozen first deposition distinct from recall;
 retain visible errata beside the affected testimony and include the decision
 check. A triage case includes only the inquiry and check actually performed.
@@ -290,7 +291,8 @@ Do not commission extra roles merely to fill the posted account. Redact private
 material before posting; if a report must be withheld or shortened, name that
 coverage limit and preserve its material conclusions, disagreements and corrections.
 A collapsed section conceals length, not secrets. These defaults confer no
-publication authority and do not require posting raw transcripts or private probes.
+publication authority and do not require posting raw transcripts or private probes;
+under `--post-pr`, private probes are withheld and named in the report.
 
 In every tier, list the repairs of FOLLOW_UP findings under a "Batched follow-ups"
 heading in CASE_FILE.md so they stay in view. A batched follow-up whose finding is
