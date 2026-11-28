@@ -23,6 +23,7 @@ def repository(parent: Path, name: str = "subject") -> Path:
     environment = {
         key: value for key, value in os.environ.items() if not key.startswith("GIT_")
     }
+    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     # policy-exception: PREF-GIT-FIXTURE -- Fixed Git init in an owned directory.
     subprocess.run(  # noqa: S603
         [executable, "init", "--quiet", str(root)],
@@ -234,6 +235,7 @@ class PreferenceHeaderTests(unittest.TestCase):
                 for key, value in os.environ.items()
                 if not key.startswith("GIT_")
             }
+            environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
             for command in commands:
                 with (base / "fixture.err").open("w+b") as errors:
                     # policy-exception: PREF-WORKTREE-FIXTURE -- Fixed Git fixture commands.

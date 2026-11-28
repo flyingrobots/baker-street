@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import test_preference_cli as cli_fixture
 import test_preference_header as header_fixture
@@ -43,6 +44,30 @@ class PreferenceFixtureCustodyTests(unittest.TestCase):
             self.assertEqual(code, 0, errors.decode())
             self.assertEqual(
                 json.loads(output), {"errors": 0, "failures": 0, "skipped": 1}
+            )
+
+    def test_linked_fixture_ignores_the_operators_global_hooks(self) -> None:
+        """A real failing global hook must not enter an owned fixture commit."""
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            configuration = base / "configuration" / "git"
+            configuration.mkdir(parents=True)
+            hooks = base / "hooks"
+            hooks.mkdir()
+            hook = hooks / "pre-commit"
+            hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            hook.chmod(0o700)
+            (configuration / "config").write_text(
+                f'[core]\n hooksPath = "{hooks.as_posix()}"\n', encoding="utf-8"
+            )
+            fixture = header_fixture.PreferenceHeaderTests(
+                "test_linked_worktree_uses_its_own_root_and_preferences"
+            )
+            result = unittest.TestResult()
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(configuration.parent)}):
+                fixture.run(result)
+            self.assertFalse(
+                result.failures or result.errors, str(result.failures + result.errors)
             )
 
     def test_linked_fixture_preserves_a_selected_operator_repository(self) -> None:
