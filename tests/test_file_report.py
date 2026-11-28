@@ -483,6 +483,42 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual([len(r) for r in rows], [5, 5])
         self.assertEqual(rows[0][4], 'review \\| first pass')
 
+    def test_a_commit_pushed_by_another_author_mid_filing_is_kept(self):
+        import shutil
+        self.assertEqual(self.run_filer().returncode, 0)
+        t = Path(self.tmp.name)
+        real_git = shutil.which('git')
+        wrapper_dir = t / 'bin'
+        wrapper_dir.mkdir()
+        competitor = t / 'competitor.sh'
+        competitor.write_text(textwrap.dedent('''\
+            set -e
+            rm -rf "$1/other"
+            "$2" clone -q --branch baker-street/pr-7 "$1/remote.git" "$1/other"
+            echo rival > "$1/other/competitor.txt"
+            "$2" -C "$1/other" add competitor.txt
+            "$2" -C "$1/other" commit -q -m rival
+            "$2" -C "$1/other" push -q origin HEAD:refs/heads/baker-street/pr-7
+        '''))
+        (wrapper_dir / 'git').write_text(textwrap.dedent('''\
+            #!/bin/sh
+            if [ "$1" = push ] && [ ! -e "%(t)s/raced" ]; then
+                touch "%(t)s/raced"
+                sh "%(c)s" "%(t)s" "%(g)s" >/dev/null 2>&1 || exit 99
+            fi
+            exec "%(g)s" "$@"
+        ''') % {'t': t, 'c': competitor, 'g': real_git})
+        (wrapper_dir / 'git').chmod(0o755)
+        self.env['PATH'] = '%s:%s' % (wrapper_dir, self.env['PATH'])
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((t / 'raced').exists())
+        files = self.branch_files()
+        self.assertIn('competitor.txt', files)        # the other author's commit survives
+        self.assertIn('round-2/moriarty.md', files)
+        log = git('--git-dir', str(self.remote), 'log', '--format=%s', 'baker-street/pr-7')
+        self.assertIn('rival', log)
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
