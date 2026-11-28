@@ -240,9 +240,8 @@ A review posted to a pull request keeps one top-level report comment and one
 comment for each of Holmes, Watson and Moriarty that has testified. Each is
 edited in place and never posted twice by the filing account. Each role's
 comment carries that role's latest report and links to its earlier ones. The
-report comment shows the latest case and links every report on the branch,
-including the checker, blind-pass and case reports. Below them it keeps a dated
-section for each filing, with each round's TL;DR, stating that round's decision,
+report comment shows the latest case and links each round's report, checker,
+blind-pass and case reports. Below them it keeps a dated section for each filing, with each round's TL;DR, stating that round's decision,
 and a link to its report. Earlier sections stay as written.
 
 Every report and the investigators' evidence (probes, inputs, commands, outputs
@@ -250,7 +249,8 @@ and any tests Moriarty writes) go on the pull request's evidence branch,
 `baker-street/pr-<N>` in its repository, an orphan branch that is never merged.
 One comment cannot hold every report: GitHub limits a comment to 65,536
 characters. Copies of the source tree stay out; they are the repository at the
-reviewed head.
+reviewed head. The filer leaves out directories named `.git`, `node_modules`,
+`copy`, `base-copy`, `tree-*` and `subject`, and any name given with `--exclude`.
 
 The evidence branch is as visible as the repository: on a public repository
 anyone may read it, and deleting the branch later does not recall copies already
@@ -264,10 +264,14 @@ refuses, before anything is written, a credential or home path it recognizes, a
 symlink, an unreadable file, or evidence that is not UTF-8 text (leave such files
 out with `--exclude`). It builds the role's comment first, commits the report and
 its evidence to the evidence branch without force, then creates or edits the
-comment, editing only a comment written by the filing account. Archive-only roles
+comment. It edits only a comment written by the filing account, and refuses before
+pushing when another account's comment carries the role's marker; a maintainer must
+hide or delete that comment first. Archive-only roles
 (`checker`, `blind_pass` and `case`) are committed without a comment; the front
-office files its report comment with role `report`. Run it with `--dry-run` first
-when unsure.
+office files its report comment with role `report`. File the round's `checker`,
+`blind_pass` and `case` reports before its `report`, so the report comment links
+them: the case summary under `--role report`, which the comment shows inline, and
+the full case file under `--role case`. Run it with `--dry-run` first when unsure.
 
 File two reports of one role in one round under distinct labels: Watson's first
 deposition with `--label first` and his recall with `--label repairs`, and a
@@ -277,9 +281,10 @@ failed, run the same command again; an identical filing is accepted.
 
 The filer needs Git, an authenticated GitHub CLI, network access, and push
 access to the pull request's repository. Without push access, or without
-authority to push, post the report comment by hand with the reports in separate
-`<details>` sections, say that the evidence branch was not written, and keep the
-evidence in the case store.
+authority to push, post the same comments by hand: one report comment and one
+comment for each testifying role, each with its TL;DR and Changelog. Shorten a
+report that will not fit, keep the whole in the case store, and name it as
+withheld. Say that the evidence branch was not written.
 
 ```bash
 python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --round 2 \

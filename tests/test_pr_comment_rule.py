@@ -69,7 +69,7 @@ class PullRequestPostingRepairTests(unittest.TestCase):
 
     def test_the_report_comment_records_each_round_and_links_every_report(self):
         self.assertIn("each round's TL;DR, stating that round's decision", self.section)
-        self.assertIn('links every report on the branch, including the checker, blind-pass and case reports', self.section)
+        self.assertIn("links each round's report, checker, blind-pass and case reports", self.section)
         records = words('references/records.md')
         self.assertIn('links every round\'s checker, blind-pass and case reports', records)
 
@@ -85,10 +85,34 @@ class PullRequestPostingRepairTests(unittest.TestCase):
 
     def test_the_charter_permits_editing_only_the_agencys_own_comments(self):
         charter = words('references/charter.md')
-        self.assertIn("except the Agency's own comments, which `--post-pr` edits in place", charter)
+        self.assertIn("except the Agency's own comments (those written by the filing account and carrying a "
+                      "Baker Street marker), which `--post-pr` edits in place", charter)
         records = words('references/records.md')
         self.assertIn('private probes are withheld and named', records)
 
+
+
+class PullRequestPostingRecheckTests(unittest.TestCase):
+    """Rule text required by the round-1 recheck and Watson's round-2 reading."""
+
+    def setUp(self):
+        self.section = words('SKILL.md').split('## 5.', 1)[1].split('## 6.', 1)[0]
+
+    def test_a_foreign_marked_comment_stops_the_filing(self):
+        self.assertIn("refuses before pushing when another account's comment carries the role's marker", self.section)
+
+    def test_the_manual_route_keeps_one_comment_per_role_within_the_limit(self):
+        self.assertIn('post the same comments by hand: one report comment and one comment for each testifying role', self.section)
+        self.assertIn('Shorten a report that will not fit, keep the whole in the case store, and name it as withheld', self.section)
+        self.assertNotIn('post the report comment by hand with the reports in separate `<details>` sections', self.section)
+
+    def test_filing_order_and_the_papers_for_report_and_case(self):
+        self.assertIn('File the round\'s `checker`, `blind_pass` and `case` reports before its `report`', self.section)
+        self.assertIn('the case summary under `--role report`', self.section)
+        self.assertIn('the full case file under `--role case`', self.section)
+
+    def test_the_source_copy_names_left_out_are_stated(self):
+        self.assertIn('`.git`, `node_modules`, `copy`, `base-copy`, `tree-*` and `subject`', self.section)
 
 if __name__ == '__main__':
     unittest.main()
