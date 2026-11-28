@@ -292,18 +292,70 @@ class FilerEndToEndTests(unittest.TestCase):
         first.write_text('FIRST DECISION: NOT READY.\n')
         second = Path(self.tmp.name) / 'REPORT-2.md'
         second.write_text('SECOND DECISION: READY.\n')
-        self.assertEqual(self.run_filer('--role', 'report', report=first).returncode, 0)
+        self.assertEqual(self.run_filer('--role', 'report', '--tldr', 'Round 1: CHANGES_REQUIRED.', report=first).returncode, 0)
         [c] = self.comments()
-        section = c['body'][c['body'].index('### Round 1'):c['body'].index('FIRST DECISION')]
-        r = self.run_filer('--role', 'report', round_=2, report=second)
+        body = c['body']
+        section = body[body.index('#### Round 1'):body.index(file_report.SECTIONS_END)].rstrip('\n')
+        self.assertIn('Round 1: CHANGES_REQUIRED.', section)
+        r = self.run_filer('--role', 'report', '--tldr', 'Round 2: READY.', round_=2, report=second)
         self.assertEqual(r.returncode, 0, r.stderr)
         [c] = self.comments()
         body = c['body']
-        self.assertIn(section + 'FIRST DECISION: NOT READY.', body)
-        self.assertLess(body.index('FIRST DECISION'), body.index('SECOND DECISION'))
-        self.assertIn('**TL;DR.** Round 2.', body)
-        self.assertNotIn('Round 1.', body.split('**TL;DR.**', 1)[1].split('\n', 1)[0])
+        self.assertIn(section, body)
+        self.assertLess(body.index('#### Round 1'), body.index('#### Round 2'))
+        self.assertTrue(body.split('**TL;DR.** ', 1)[1].startswith('Round 2: READY.'))
+        self.assertIn('SECOND DECISION: READY.', body)   # the latest report, inline
+        self.assertNotIn('FIRST DECISION', body)          # earlier reports are linked, not inlined
+        self.assertIn('round-1/report.md', body)
         self.assertEqual(len(file_report.parse_changelog(body)), 2)
+
+    def plant_report_comment(self, sections):
+        body = '\n'.join([file_report.marker('report', 7), '## Baker Street: report', '', '**TL;DR.** Old.', '',
+                          file_report.SECTIONS_START, sections, file_report.SECTIONS_END, '', file_report.CHANGELOG_MARK,
+                          '## Changelog', '', file_report.CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |',
+                          '| 2026-01-01 00:00 UTC | aaaaaaa | Round 1 report report filed | agent | review |'])
+        self.plant('filer', body)
+
+    def test_a_report_comment_with_no_room_left_is_refused_before_any_push(self):
+        self.plant_report_comment('#### Round 1\n\n' + 'x' * 66000)
+        r = self.run_filer('--role', 'report', round_=2)
+        self.assert_refused_before_writing_branch(r, 'limit')
+
+    def test_a_report_comment_that_lost_its_section_markers_is_refused_before_any_push(self):
+        self.plant_report_comment('#### Round 1\n\nkept.')
+        data = json.loads(self.store.read_text())
+        data['comments'][0]['body'] = data['comments'][0]['body'].replace(file_report.SECTIONS_START, '')
+        self.store.write_text(json.dumps(data))
+        r = self.run_filer('--role', 'report', round_=2)
+        self.assert_refused_before_writing_branch(r, 'section markers')
+
+    def assert_refused_before_writing_branch(self, r, phrase):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn(phrase, r.stderr)
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+
+    def test_a_long_report_does_not_fill_the_report_comment(self):
+        long_report = Path(self.tmp.name) / 'LONG.md'
+        long_report.write_text('# Case\n\n' + 'y' * 60000 + '\n')
+        self.assertEqual(self.run_filer('--role', 'report', report=long_report).returncode, 0)
+        for round_ in (2, 3):
+            r = self.run_filer('--role', 'report', '--tldr', 'Round %d decision.' % round_, round_=round_, report=long_report)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        [c] = self.comments()
+        self.assertLess(len(c['body']), file_report.COMMENT_LIMIT)
+        for round_ in (1, 2, 3):
+            self.assertIn('#### Round %d' % round_, c['body'])
+
+    def test_the_report_comment_links_the_archived_check_and_case(self):
+        for role in ('checker', 'case'):
+            r = subprocess.run([sys.executable, str(SCRIPT), '--repo', 'o/r', '--pr', '7', '--remote', str(self.remote),
+                                '--role', role, '--round', '1', '--head', HEAD, '--report', str(self.report),
+                                '--who', 'agent', '--why', 'review'], env=self.env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.run_filer('--role', 'report').returncode, 0)
+        [c] = self.comments()
+        self.assertIn('round-1/checker.md', c['body'])
+        self.assertIn('round-1/case.md', c['body'])
 
     def test_an_investigators_comment_still_shows_only_the_latest_report(self):
         self.assertEqual(self.run_filer().returncode, 0)

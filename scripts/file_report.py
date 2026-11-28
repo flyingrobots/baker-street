@@ -98,38 +98,43 @@ def parse_changelog(body):
 
 
 def earlier_sections(body):
-    """The report comment's dated sections, exactly as written, or '' for a comment without them."""
+    """The report comment's dated sections, exactly as written. Refuses a comment whose markers were removed,
+    since rebuilding it would drop sections that must stay as written."""
     if SECTIONS_START not in body or SECTIONS_END not in body:
-        return ''
+        raise RuntimeError('the report comment has lost its section markers (%s, %s); restore them by hand before '
+                           'filing, or its earlier sections would be dropped' % (SECTIONS_START, SECTIONS_END))
     return body.split(SECTIONS_START, 1)[1].rsplit(SECTIONS_END, 1)[0].strip('\n')
 
 
 def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row, sections=None, heading=None):
-    """The role's comment. For the report role, `sections` holds the earlier dated sections, kept as written,
-    and the new report is appended below them under `heading`; other roles show only the latest report."""
+    """The role's comment: a TL;DR, the latest report (inline when it fits), links to the other reports, and the
+    Changelog. For the report role, `sections` holds the earlier dated sections, kept as written; a new section
+    carrying this filing's TL;DR and a link to its report is appended below them."""
     title = 'Baker Street: ' + TITLES.get(role, role)
     links = '\n'.join('- [%s](%s)' % pair for pair in earlier) or '- none'
     changelog = '\n'.join([CHANGELOG_MARK, '## Changelog', '', CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
                           + ['| %s |' % ' | '.join(r) for r in list(rows) + [row]])
+    kept = []
+    if sections is not None:
+        dated = '#### %s\n\n**TL;DR.** %s\n\n[The report](%s), on the evidence branch.' % (
+            heading or 'Filed %s' % row[0], tldr, report_url)
+        kept = ['### Each round', '', SECTIONS_START, '\n\n'.join(filter(None, [sections, dated])), SECTIONS_END, '']
 
     def body(inline):
-        if sections is not None:
-            dated = '### %s\n\n%s' % (heading or 'Filed %s' % row[0], inline)
-            inline = '\n'.join([SECTIONS_START, '\n\n'.join(filter(None, [sections, dated])), SECTIONS_END])
         return '\n'.join([
             marker(role, pr), '## ' + title, '', '**TL;DR.** ' + tldr, '',
-            '**Latest report:** [the full report](%s), on the evidence branch. Earlier reports:' % report_url,
-            links, '', inline, '', changelog, ''])
+            '**Latest report:** [the full report](%s), on the evidence branch. %s' % (
+                report_url, 'Other reports:' if sections is not None else 'Earlier reports:'),
+            links, '', inline, ''] + kept + [changelog, ''])
 
-    full = body('<details><summary>%s</summary>\n\n%s\n\n</details>'
-                % ('Report' if sections is not None else 'Latest report', report))
+    full = body('<details><summary>Latest report</summary>\n\n%s\n\n</details>' % report)
     if len(full) < COMMENT_LIMIT:
         return full
-    short = body('The report is too long for a comment; read [the full report](%s).' % report_url)
+    short = body('The latest report is too long for a comment; read [the full report](%s).' % report_url)
     if len(short) < COMMENT_LIMIT:
         return short
-    raise RuntimeError('the %s comment has reached GitHub\'s %d-character limit; its earlier sections are kept '
-                       'as written, so the new report is archived but not posted' % (role, COMMENT_LIMIT))
+    raise RuntimeError('the %s comment would pass GitHub\'s %d-character limit even without the latest report; '
+                       'its earlier sections are kept as written, so nothing was filed' % (role, COMMENT_LIMIT))
 
 
 def gh(*args):
@@ -311,7 +316,8 @@ def build_comment(args, branch, files):
             else:
                 print('file_report: ignored a comment by %s carrying the %s marker: %s'
                       % (author, args.role, comment.get('html_url', comment.get('id'))), file=sys.stderr)
-    pattern = re.compile(r'^round-(\d+)/%s(?:-[^/]*)?\.md$' % re.escape(args.role))
+    roles = ('report',) + ARCHIVE_ROLES if args.role == 'report' else (args.role,)
+    pattern = re.compile(r'^round-(\d+)/(?:%s)(?:-[^/]*)?\.md$' % '|'.join(map(re.escape, roles)))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},
                      key=lambda p: (int(pattern.search(p).group(1)), p))
     row = (datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), args.head[:7],
@@ -326,8 +332,7 @@ def build_comment(args, branch, files):
     return existing, body
 
 
-def update_comment(args, branch, files):
-    existing, body = build_comment(args, branch, files)
+def post_comment(args, existing, body):
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump({'body': body}, f)
     try:
@@ -419,13 +424,16 @@ def main(argv=None):
                                                           args.repo, args.pr, body))
         return 0
     try:
+        if args.role in COMMENT_ROLES:
+            # Build the comment before anything is pushed, so a comment that cannot be written stops the filing.
+            args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
+            existing, body = build_comment(args, branch, files)
         commit = archive(args, files, branch)
         print('archived %d file(s) on %s at %s' % (len(files), branch, commit[:7]))
         for rel in skipped:
             print('left out (over --max-file-bytes): ' + rel)
         if args.role in COMMENT_ROLES:
-            args.branch_files = branch_listing(args.remote, branch)
-            print('comment: ' + update_comment(args, branch, files))
+            print('comment: ' + post_comment(args, existing, body))
     except RuntimeError as e:
         print('file_report: %s' % e, file=sys.stderr)
         return 2
