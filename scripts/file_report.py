@@ -103,17 +103,12 @@ def marker(role, pr):
 def parse_changelog(body):
     """The managed Changelog table's rows, oldest first, as tuples of cells.
 
-    The managed table is the last one under CHANGELOG_MARK (or, in a comment written before the mark, the last
-    `## Changelog`), and only the rows beneath its own header are read, so a table quoted in a report is ignored.
+    The managed table is the one after the last CHANGELOG_MARK (a quoted marker is defused, so it cannot be taken for
+    it), and only the rows beneath its own header are read. A body without the marker has no managed rows.
     """
-    anchor = CHANGELOG_MARK if CHANGELOG_MARK in body else '## Changelog'
-    if anchor not in body:
-        if CHANGELOG_HEADER in body:
-            # The table is there but its heading was removed: rebuilding would silently drop every earlier row.
-            raise RuntimeError('the comment\'s Changelog heading has been removed by hand; restore "## Changelog" above '
-                               'its table before filing, or its earlier rows would be dropped')
+    if CHANGELOG_MARK not in body:
         return []
-    lines = [line.strip() for line in body.rsplit(anchor, 1)[1].splitlines()]
+    lines = [line.strip() for line in body.rsplit(CHANGELOG_MARK, 1)[1].splitlines()]
     if CHANGELOG_HEADER not in lines:
         # The section is there but its header was edited: rebuilding would silently drop every earlier row.
         raise RuntimeError('the comment\'s Changelog header has been altered by hand; restore the line %s before '
@@ -409,9 +404,10 @@ def build_comment(args, branch, files):
         # Posting beside it would leave two role comments; editing it would trust another hand. Ask a maintainer.
         raise RuntimeError('another account\'s comment carries the %s marker: %s; nothing was filed. Have a maintainer '
                            'delete it or edit out its marker (a hidden comment is still listed), then file again' % (args.role, ', '.join(foreign)))
-    if existing and CHANGELOG_MARK not in existing['body'] and '## Changelog' not in existing['body']:
-        raise RuntimeError('the existing %s comment has no Changelog; restore it by hand before filing, or its earlier '
-                           'rows would be lost' % args.role)
+    if existing and CHANGELOG_MARK not in existing['body']:
+        # Only the filer's own marker locates the Changelog; a heading or table quoted in a report cannot.
+        raise RuntimeError('the existing %s comment has lost its Changelog marker (%s); restore the marker and the table '
+                           'beneath it by hand before filing, or its earlier rows would be lost' % (args.role, CHANGELOG_MARK))
     roles = ('report',) + ARCHIVE_ROLES if args.role == 'report' else (args.role,)
     pattern = re.compile(r'^round-(\d+)/(?:%s)(?:-[^/]*)?\.md$' % '|'.join(map(re.escape, roles)))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},

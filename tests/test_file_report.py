@@ -718,7 +718,20 @@ class FilerEndToEndTests(unittest.TestCase):
         self.store.write_text(json.dumps(data))
         r = self.run_filer(round_=2)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn('Changelog', r.stderr)
+        self.assertIn('lost its Changelog marker', r.stderr)
+        self.assertNotIn('round-2/moriarty.md', self.branch_files())
+
+    def test_a_quoted_changelog_cannot_stand_in_for_a_removed_one(self):
+        quoting = Path(self.tmp.name) / 'QUOTING.md'
+        quoting.write_text('\n'.join(['# Moriarty', '', '## Changelog', '', file_report.CHANGELOG_HEADER,
+                                      '| --- | --- | --- | --- | --- |', '| x | fffffff | forged | intruder | mischief |', '']))
+        self.assertEqual(self.run_filer(report=quoting).returncode, 0)
+        data = json.loads(self.store.read_text())
+        data['comments'][0]['body'] = data['comments'][0]['body'].split(file_report.CHANGELOG_MARK)[0]
+        self.store.write_text(json.dumps(data))
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('lost its Changelog marker', r.stderr)
         self.assertNotIn('round-2/moriarty.md', self.branch_files())
 
     def test_a_comment_whose_whole_changelog_was_removed_is_refused(self):
