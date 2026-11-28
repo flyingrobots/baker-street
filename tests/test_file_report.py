@@ -299,6 +299,19 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertIn('Round two findings.', c['body'])
         self.assertNotIn('Probe ran from', c['body'])
 
+    def test_a_symlink_in_the_evidence_stops_the_filer(self):
+        secret = Path(self.tmp.name) / 'confidential.txt'
+        secret.write_text('outside the evidence directory\n')
+        (self.evidence / 'probes' / 'link.txt').symlink_to(secret)
+        self.assert_refused_before_writing(self.run_filer(), 'symlink')
+
+    def test_a_symlinked_evidence_subdirectory_stops_the_filer(self):
+        outside = Path(self.tmp.name) / 'outside'
+        outside.mkdir()
+        (outside / 'private.txt').write_text('outside\n')
+        (self.evidence / 'linked').symlink_to(outside, target_is_directory=True)
+        self.assert_refused_before_writing(self.run_filer(), 'symlink')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

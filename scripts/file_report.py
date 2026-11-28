@@ -191,6 +191,11 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
 
         for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
             dirnames[:] = sorted(d for d in dirnames if not any(fnmatch.fnmatch(d, p) for p in excludes))
+            for name in dirnames + filenames:
+                if (Path(dirpath) / name).is_symlink():
+                    # A link may lead anywhere on the machine; its target was never chosen as evidence.
+                    raise Refused('refusing to archive: the evidence contains a symlink, %s'
+                                  % (Path(dirpath) / name).relative_to(root).as_posix())
             for name in sorted(filenames):
                 src = Path(dirpath) / name
                 rel = src.relative_to(root).as_posix()
