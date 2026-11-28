@@ -560,6 +560,14 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn('Traceback', r.stderr)
         self.assert_refused_before_writing(r, 'cannot be read')
 
+    def test_a_refusal_does_not_repeat_the_secret(self):
+        token = 'ghp_' + 'Q7w' * 12
+        self.report.write_text('leaked %s\n' % token)
+        r = self.run_filer()
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn(token[:8], r.stderr)
+        self.assertIn('GitHub token', r.stderr)
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

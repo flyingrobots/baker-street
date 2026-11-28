@@ -75,7 +75,7 @@ def scan(text):
     """Every credential pattern or unredacted home path in the text, as (kind, excerpt)."""
     found = []
     for kind, pattern in CREDENTIALS:
-        found += [('credential: ' + kind, m.group(0)[:12] + '…') for m in pattern.finditer(text)]
+        found += [('credential: ' + kind, 'at character %d' % m.start()) for m in pattern.finditer(text)]
     for kind, pattern in PRIVATE_PATHS:
         found += [(kind, m.group(0)) for m in pattern.finditer(text)]
     return found
