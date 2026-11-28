@@ -320,9 +320,12 @@ comment for each testifying role, each with its TL;DR and Changelog. Shorten a
 report that will not fit, keep the whole in the case store, and name it as
 withheld. Say that the evidence branch was not written.
 
+Before using the example, set `REVIEWED_HEAD` to the complete lowercase commit
+ID examined in the case, and substitute the repository and filing particulars.
+
 ```bash
 python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --round 2 \
-  --head <full head ID> --report MORIARTY.md --evidence evidence/moriarty \
+  --head "$REVIEWED_HEAD" --report MORIARTY.md --evidence evidence/moriarty \
   --tldr "Two of fourteen attacks landed; both repaired." \
   --who "Claude (Opus 5.5)" --why "Round 2 review" --trailer "Agent-Tool: Claude Code"
 ```

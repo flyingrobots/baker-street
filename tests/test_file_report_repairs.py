@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import unittest
 from urllib.parse import unquote, urlsplit
 
@@ -26,6 +27,16 @@ class ReportFilingRepairTests(unittest.TestCase):
     def test_instructions_distinguish_a_late_comment_refusal(self):
         section = " ".join((ROOT / "SKILL.md").read_text().split())
         self.assertIn("A hand edit during filing can cause a refusal after the evidence has been pushed", section)
+
+    def test_filing_example_passes_the_reviewed_head_without_shell_redirection(self):
+        text = (ROOT / 'SKILL.md').read_text()
+        example = text.split('python3 scripts/file_report.py --repo OWNER/REPO', 1)[1].split('```', 1)[0]
+        command = 'python3 scripts/file_report.py --repo OWNER/REPO' + example
+        result = subprocess.run(['bash', '-c', 'python3() { printf "%s\\n" "$@"; }\n' + command],
+                                env={**os.environ, 'REVIEWED_HEAD': HEAD}, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        arguments = result.stdout.splitlines()
+        self.assertEqual(arguments[arguments.index('--head') + 1], HEAD)
 
     def test_lost_register_instructions_restore_the_original_rows(self):
         section = " ".join((ROOT / "SKILL.md").read_text().split())
