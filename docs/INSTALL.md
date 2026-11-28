@@ -158,5 +158,11 @@ release locally, use a new output directory:
 python3 scripts/build_release.py --version 3.3.1 --out .runs/release-v3.3.1
 ```
 
+Building a release also requires POSIX directory descriptors, as supplied by
+Linux and macOS. The shared source reader opens every ancestor and selected file
+without following symbolic links. It holds those descriptors through the read;
+a parent replaced by a link cannot redirect that read to another tree. This
+does not prevent another writer from changing the contents of an ordinary file.
+
 The builder fails on missing required resources, symlinked inputs, or an existing
 output directory. Identical source bytes produce identical archive bytes.

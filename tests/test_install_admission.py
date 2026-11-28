@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.install import main, verify_copy
 from scripts.install_paths import (
@@ -22,6 +23,52 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class InstallAdmissionTests(unittest.TestCase):
     """Admit bounded ordinary files and retain evidence on explicit refusal."""
+
+    def test_source_parent_replacement_cannot_redirect_the_selected_bytes(self) -> None:
+        """Replace a parent at the leaf-open boundary, using real file operations."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            parent = root / "nested"
+            parent.mkdir()
+            (parent / "payload").write_bytes(b"reviewed bytes")
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "payload").write_bytes(b"unreviewed bytes")
+            real_open = os.open
+            swapped = False
+
+            def swap_before_open(
+                path: str | os.PathLike[str],
+                flags: int,
+                mode: int = 0o777,
+                *,
+                dir_fd: int | None = None,
+            ) -> int:
+                nonlocal swapped
+                if Path(path).name == "payload" and not swapped:
+                    parent.rename(root / "held")
+                    parent.symlink_to(outside, target_is_directory=True)
+                    swapped = True
+                return real_open(path, flags, mode, dir_fd=dir_fd)
+
+            with patch("os.open", side_effect=swap_before_open):
+                payload = read_payload(root, ("nested/payload",))
+            self.assertTrue(swapped, "The parent replacement must occur")
+            self.assertEqual(payload["nested/payload"], b"reviewed bytes")
+
+    def test_source_reader_refuses_hosts_without_posix_operations(self) -> None:
+        """A missing descriptor contract must not select a pathname fallback."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            with patch("os.name", "nt"), self.assertRaisesRegex(ValueError, "POSIX"):
+                read_payload(root, ("payload",))
+
+    def test_missing_source_remains_a_missing_file_error(self) -> None:
+        """Translate link refusals without concealing an absent selected input."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            with self.assertRaises(FileNotFoundError):
+                read_payload(root, ("absent",))
 
     def test_main_reports_success_and_refusal_with_actual_copies(self) -> None:
         """Exercise command admission directly as well as the separate process trials."""

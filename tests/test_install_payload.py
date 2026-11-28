@@ -112,3 +112,6 @@ class InstallPayloadTests(unittest.TestCase):
         )
         self.assertNotRegex(guide, r"use the named skill\s+ZIP for installation")
         self.assertIn("Local installation uses a reviewed source checkout.", guide)
+        self.assertIn(
+            "Building a release also requires POSIX directory descriptors", guide
+        )
