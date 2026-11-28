@@ -100,7 +100,9 @@ def parse_changelog(body):
         return []
     lines = [line.strip() for line in body.rsplit(anchor, 1)[1].splitlines()]
     if CHANGELOG_HEADER not in lines:
-        return []
+        # The section is there but its header was edited: rebuilding would silently drop every earlier row.
+        raise RuntimeError('the comment\'s Changelog header has been altered by hand; restore the line %s before '
+                           'filing, or its earlier rows would be dropped' % CHANGELOG_HEADER)
     rows = []
     for line in lines[lines.index(CHANGELOG_HEADER) + 1:]:
         if not line.startswith('|'):

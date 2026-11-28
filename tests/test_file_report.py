@@ -611,6 +611,17 @@ class FilerEndToEndTests(unittest.TestCase):
         r = self.run_filer()   # the documented recovery: the same command again
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_a_hand_reformatted_changelog_header_is_refused_not_emptied(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        data = json.loads(self.store.read_text())
+        data['comments'][0]['body'] = data['comments'][0]['body'].replace(
+            file_report.CHANGELOG_HEADER, '|Timestamp|HEAD SHA|What changed?|Who did it?|Why?|')
+        self.store.write_text(json.dumps(data))
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('Changelog', r.stderr)
+        self.assertNotIn('round-2/moriarty.md', self.branch_files())
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
