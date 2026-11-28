@@ -10,7 +10,9 @@
     "../tests/test_install_admission.py",
     "../tests/test_install_coverage.py",
     "../verification/check_install_coverage.py",
-    "../tests/test_install_workflow.py"
+    "../tests/test_install_workflow.py",
+    "../verification/check_install_exceptions.py",
+    "../tests/test_install_registry.py"
   ],
   "extraPaths": [
     ".."
@@ -28,6 +30,10 @@
     {
       "root": "../scripts",
       "pythonVersion": "3.10"
+    },
+    {
+      "root": "../verification/check_install_exceptions.py",
+      "pythonVersion": "3.13"
     }
   ]
 }

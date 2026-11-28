@@ -1,6 +1,6 @@
 # This profile covers the new installation path; it is not a legacy-tree waiver.
 target-version = "py310"
-include = ["scripts/install.py", "scripts/install_paths.py", "scripts/release_payload.py", "tests/*install*.py", "verification/check_install_coverage.py"]
+include = ["scripts/install.py", "scripts/install_paths.py", "scripts/release_payload.py", "tests/*install*.py", "verification/check_install_coverage.py", "verification/check_install_exceptions.py"]
 
 [lint]
 select = [
@@ -14,6 +14,7 @@ select = [
 convention = "google"
 
 [lint.per-file-ignores]
+"tests/test_install_registry.py" = ["PT009"] # INSTALL-REGISTRY-PT009: unittest assertions.
 "tests/test_install_workflow.py" = ["PT009"] # INSTALL-WORKFLOW-PT009: unittest assertions.
 "tests/test_install_coverage.py" = ["PT009", "PT027"] # INSTALL-COVERAGE-PT009: unittest assertions; INSTALL-COVERAGE-PT027: unittest exception contexts.
 "tests/test_install_admission.py" = ["PT009", "PT027"] # INSTALL-ADMISSION-PT009: unittest assertions; INSTALL-ADMISSION-PT027: unittest exception contexts.

@@ -205,7 +205,13 @@ class InstallAdmissionTests(unittest.TestCase):
             str(path.relative_to(ROOT))
             for path in ROOT.glob("verification/check_install*.py")
         }
-        self.assertEqual(paths, {"verification/check_install_coverage.py"})
+        self.assertEqual(
+            paths,
+            {
+                "verification/check_install_coverage.py",
+                "verification/check_install_exceptions.py",
+            },
+        )
 
     def test_payload_parent_cannot_leave_the_reserved_directory(self) -> None:
         """Even a mistaken supplied payload name receives no parent authority."""
