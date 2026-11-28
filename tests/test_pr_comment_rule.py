@@ -127,6 +127,10 @@ class PullRequestPostingRecheckTests(unittest.TestCase):
         self.assertIn('`user.name` and `user.email`', install)
         self.assertIn('that identity is published with the branch', install)
 
+    def test_the_refusal_list_names_special_files_and_a_lost_changelog(self):
+        self.assertIn('a file that is not a regular file (a FIFO, socket or device)', self.section)
+        self.assertIn('an existing comment that has lost its Changelog marker', self.section)
+
     def test_the_source_copy_names_left_out_are_stated(self):
         self.assertIn('`.git`, `node_modules`, `copy`, `base-copy`, `tree-*` and `subject`', self.section)
 

@@ -286,8 +286,8 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
                 src = Path(dirpath) / name
                 if not regular(src):
                     # A FIFO, socket or device can block a read for ever, or yield what was never saved as evidence.
-                    raise Refused('refusing to archive: the evidence %s is not a regular file'
-                                  % src.relative_to(root).as_posix())
+                    raise Refused('refusing to archive: the evidence %s is not a regular file; leave it out with '
+                                  '--exclude' % src.relative_to(root).as_posix())
                 rel = src.relative_to(root).as_posix()
                 if src.resolve() == Path(report).resolve():
                     continue

@@ -757,6 +757,7 @@ class FilerEndToEndTests(unittest.TestCase):
         except subprocess.TimeoutExpired:
             self.fail('the filer blocked on a FIFO')
         self.assert_refused_before_writing(r, 'not a regular file')
+        self.assertIn('--exclude', r.stderr)
 
     def test_a_report_that_is_not_a_regular_file_is_refused(self):
         self.assert_refused_before_writing(self.run_filer(report=self.evidence), 'not a regular file')

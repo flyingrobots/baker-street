@@ -261,8 +261,9 @@ the scan is a backstop for common forms, not the privacy check.
 
 File every report with `scripts/file_report.py`. It redacts machine paths and
 refuses, before anything is written, a credential or home path it recognizes, a
-symlink, an unreadable file, or evidence that is not UTF-8 text (leave such files
-out with `--exclude`). It builds the role's comment first, commits the report and
+symlink, an unreadable file, a file that is not a regular file (a FIFO, socket or
+device), or evidence that is not UTF-8 text (leave such files out with
+`--exclude`), and an existing comment that has lost its Changelog marker. It builds the role's comment first, commits the report and
 its evidence to the evidence branch without force, then creates or edits the
 comment. It edits only a comment written by the filing account, and refuses before
 pushing when another account's comment carries the role's marker; a maintainer must
