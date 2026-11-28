@@ -74,6 +74,14 @@ def redact(text, home):
     return redact_counted(text, home)[0]
 
 
+def masked(message):
+    """A message with every recognized credential replaced, so a refusal never repeats the secret it refused."""
+    text = str(message)
+    for kind, pattern in CREDENTIALS:
+        text = pattern.sub('<%s>' % kind, text)
+    return text
+
+
 def scan(text):
     """Every credential pattern or unredacted home path in the text, as (kind, excerpt)."""
     found = []
@@ -501,7 +509,7 @@ def main(argv=None):
         files, skipped, args.redactions = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
                                  os.environ.get('HOME', ''), args.exclude, args.max_file_bytes)
     except Refused as e:
-        print('file_report: %s' % e, file=sys.stderr)
+        print('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     if args.dry_run:
         print('would commit to %s on %s:' % (branch, args.remote))
@@ -517,7 +525,7 @@ def main(argv=None):
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
         except RuntimeError as e:
-            print('file_report: cannot preview the comment: %s' % e, file=sys.stderr)
+            print('file_report: cannot preview the comment: %s' % masked(e), file=sys.stderr)
             return 2
         print('\nwould %s the %s comment on %s#%d:\n%s' % ('update' if existing else 'post', args.role,
                                                           args.repo, args.pr, body))
@@ -534,7 +542,7 @@ def main(argv=None):
         if args.role in COMMENT_ROLES:
             print('comment: ' + post_comment(args, branch, files, existing, body))
     except RuntimeError as e:
-        print('file_report: %s' % e, file=sys.stderr)
+        print('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     return 0
 

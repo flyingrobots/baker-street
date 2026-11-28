@@ -297,8 +297,12 @@ class FilerEndToEndTests(unittest.TestCase):
                 self.assert_refused_before_writing(self.run_filer(flag, 'leaked ' + token), 'credential')
 
     def test_a_credential_in_an_evidence_filename_stops_the_filer(self):
-        (self.evidence / ('ghp_' + 'D' * 36 + '.txt')).write_text('clean\n')
-        self.assert_refused_before_writing(self.run_filer(), 'credential')
+        token = 'ghp_' + 'D' * 36
+        (self.evidence / (token + '.txt')).write_text('clean\n')
+        r = self.run_filer()
+        self.assert_refused_before_writing(r, 'credential')
+        self.assertNotIn(token, r.stderr)
+        self.assertNotIn(token[:8], r.stderr)
 
     def test_the_home_directory_in_a_published_field_is_redacted(self):
         r = self.run_filer('--tldr', 'Ran from /Users/someone/git/x.')
