@@ -129,11 +129,15 @@ def parse_changelog(body):
                            'filing, or its earlier rows would be dropped' % CHANGELOG_HEADER)
     rows = []
     for line in lines[lines.index(CHANGELOG_HEADER) + 1:]:
-        if not line.startswith('|'):
-            break
+        if not line or re.fullmatch(r'<!-- baker-street:filing:[0-9a-f]{64} -->', line):
+            continue
         if set(line) <= set('|- '):
             continue
-        rows.append(tuple(cell.strip() for cell in re.split(r'(?<!\\)\|', line[1:-1] if line.endswith('|') else line[1:])))
+        cells = tuple(cell.strip() for cell in re.split(r'(?<!\\)\|', line.strip('|')))
+        if not line.startswith('|') or not line.endswith('|') or len(cells) != 5:
+            raise RuntimeError('the comment\'s Changelog contains an uncertain row; restore the original rows '
+                               'from the comment\'s edit history before filing')
+        rows.append(cells)
     return rows
 
 

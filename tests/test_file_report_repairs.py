@@ -64,6 +64,29 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
         self.assertIn("already filed", preview.stderr)
         self.assertEqual(self.fixture.comments(), before)
 
+    def test_hand_amended_history_is_preserved_or_refused_before_publication(self):
+        self.assertEqual(self.fixture.run_filer().returncode, 0)
+        self.assertEqual(self.fixture.run_filer(round_=2).returncode, 0)
+        original = json.loads(self.fixture.store.read_text())
+        rows = file_report.parse_changelog(original['comments'][0]['body'])
+        first_row = next(line for line in original['comments'][0]['body'].splitlines() if 'Round 1 moriarty report filed' in line)
+        for replacement in ('\n' + first_row, 'A handwritten observation.\n' + first_row,
+                            first_row.strip('|'), '| an incomplete row |'):
+            with self.subTest(replacement=replacement):
+                data = json.loads(json.dumps(original))
+                data['comments'][0]['body'] = data['comments'][0]['body'].replace(first_row, replacement)
+                self.fixture.store.write_text(json.dumps(data))
+                before = self.fixture.comments()
+                before_ref = filer_fixtures.git('--git-dir', str(self.fixture.remote), 'rev-parse', 'baker-street/pr-7')
+                result = self.fixture.run_filer(round_=3)
+                if result.returncode == 0:
+                    self.assertEqual(file_report.parse_changelog(self.fixture.comments()[0]['body'])[:-1], rows)
+                else:
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn('Changelog', result.stderr)
+                    self.assertEqual(self.fixture.comments(), before)
+                    self.assertEqual(filer_fixtures.git('--git-dir', str(self.fixture.remote), 'rev-parse', 'baker-street/pr-7'), before_ref)
+
     def test_evidence_citations_retain_their_distinct_archive_paths(self):
         paths = [self.fixture.evidence / name / "result.txt" for name in ("first", "second")]
         for path in paths:
