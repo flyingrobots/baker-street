@@ -82,6 +82,19 @@ def masked(message):
     return text
 
 
+def say(*parts, **kwargs):
+    """print(), with every recognized credential masked: no stream the filer writes repeats a secret."""
+    print(*(masked(p) for p in parts), **kwargs)
+
+
+class Parser(argparse.ArgumentParser):
+    """An argument parser whose errors are masked, since a mistyped value may be a secret."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, '%s: error: %s\n' % (self.prog, masked(message)))
+
+
 def scan(text):
     """Every credential pattern or unredacted home path in the text, as (kind, excerpt)."""
     found = []
@@ -449,7 +462,7 @@ def post_comment(args, branch, files, existing, body):
 
 
 def parse(argv):
-    p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    p = Parser(description=__doc__.split('\n\n')[0])
     p.add_argument('--repo', required=True, help='owner/name of the pull request\'s repository')
     p.add_argument('--pr', required=True, type=int)
     p.add_argument('--role', required=True, choices=COMMENT_ROLES + ARCHIVE_ROLES)
@@ -505,25 +518,25 @@ def main(argv=None):
         files, skipped, args.redactions = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
                                  os.environ.get('HOME', ''), args.exclude, args.max_file_bytes)
     except Refused as e:
-        print('file_report: %s' % masked(e), file=sys.stderr)
+        say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     if args.dry_run:
-        print('would commit to %s on %s:' % (branch, args.remote))
+        say('would commit to %s on %s:' % (branch, args.remote))
         for path in sorted(files):
-            print('  ' + path)
+            say('  ' + path)
         for rel in skipped:
-            print('  left out (over --max-file-bytes): ' + rel)
-        print('\ncommit message:\n' + commit_message(args, files))
+            say('  left out (over --max-file-bytes): ' + rel)
+        say('\ncommit message:\n' + commit_message(args, files))
         if args.role not in COMMENT_ROLES:
-            print('\nwould not post a comment for the %s role on %s#%d' % (args.role, args.repo, args.pr))
+            say('\nwould not post a comment for the %s role on %s#%d' % (args.role, args.repo, args.pr))
             return 0
         try:
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
         except RuntimeError as e:
-            print('file_report: cannot preview the comment: %s' % masked(e), file=sys.stderr)
+            say('file_report: cannot preview the comment: %s' % masked(e), file=sys.stderr)
             return 2
-        print('\nwould %s the %s comment on %s#%d:\n%s' % ('update' if existing else 'post', args.role,
+        say('\nwould %s the %s comment on %s#%d:\n%s' % ('update' if existing else 'post', args.role,
                                                           args.repo, args.pr, body))
         return 0
     try:
@@ -532,13 +545,13 @@ def main(argv=None):
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
         commit = archive(args, files, branch)
-        print('archived %d file(s) on %s at %s' % (len(files), branch, commit[:7]))
+        say('archived %d file(s) on %s at %s' % (len(files), branch, commit[:7]))
         for rel in skipped:
-            print('left out (over --max-file-bytes): ' + rel)
+            say('left out (over --max-file-bytes): ' + rel)
         if args.role in COMMENT_ROLES:
-            print('comment: ' + post_comment(args, branch, files, existing, body))
+            say('comment: ' + post_comment(args, branch, files, existing, body))
     except RuntimeError as e:
-        print('file_report: %s' % masked(e), file=sys.stderr)
+        say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     return 0
 

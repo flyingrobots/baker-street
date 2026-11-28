@@ -30,6 +30,8 @@ FAKE_GH = textwrap.dedent('''\
         if a == '--input': inp = json.load(open(args[i + 1])); i += 2; continue
         if a in ('--paginate',): i += 1; continue
         path = a; i += 1
+    if os.environ.get('FAKE_GH_FAIL'):
+        sys.exit(os.environ['FAKE_GH_FAIL'])
     login = os.environ.get('FAKE_GH_LOGIN', 'filer')
     if method == 'GET' and path == 'user':
         print(json.dumps({'login': login}))
@@ -758,6 +760,33 @@ class FilerEndToEndTests(unittest.TestCase):
 
     def test_a_report_that_is_not_a_regular_file_is_refused(self):
         self.assert_refused_before_writing(self.run_filer(report=self.evidence), 'not a regular file')
+
+    def test_no_message_on_any_stream_repeats_a_credential(self):
+        token = 'ghp_' + 'M4s' * 12
+        t = Path(self.tmp.name)
+        tokened = t / token
+        tokened.mkdir()
+        remote = tokened / 'remote.git'
+        git('init', '-q', '--bare', str(remote))
+        cases = {
+            'dry-run remote': ['--dry-run', '--remote', str(remote)],
+            'argparse error': ['--round', token],
+        }
+        for name, extra in cases.items():
+            with self.subTest(case=name):
+                r = self.run_filer(*extra)
+                self.assertNotIn(token, r.stdout + r.stderr)
+        big = self.evidence / 'probes' / (token + '.log')
+        big.write_text('x' * 100)
+        r = self.run_filer('--max-file-bytes', '50')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(token, r.stdout + r.stderr)
+        big.unlink()
+        self.env['FAKE_GH_FAIL'] = 'HTTP 401: bad credentials ' + token
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn(token, r.stdout + r.stderr)
+        self.assertIn('<GitHub token>', r.stderr)
 
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
