@@ -22,3 +22,9 @@ class ReportFilingRepairTests(unittest.TestCase):
     def test_instructions_distinguish_a_late_comment_refusal(self):
         section = " ".join((ROOT / "SKILL.md").read_text().split())
         self.assertIn("A hand edit during filing can cause a refusal after the evidence has been pushed", section)
+
+    def test_lost_register_instructions_restore_the_original_rows(self):
+        section = " ".join((ROOT / "SKILL.md").read_text().split())
+        self.assertIn("`<!-- baker-street:changelog -->`", section)
+        self.assertIn("Restore the original marker and every original row from the comment's edit history", section)
+        self.assertIn("an empty replacement table would discard the earlier account", section)

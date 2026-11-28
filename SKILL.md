@@ -264,6 +264,9 @@ refuses, before anything is written, a credential or home path it recognizes, a
 symlink, an unreadable file, a file that is not a regular file (a FIFO, socket or
 device), or evidence that is not UTF-8 text (leave such files out with
 `--exclude`). Before pushing, it also examines an existing comment that has lost its Changelog marker.
+The marker is `<!-- baker-street:changelog -->`. Restore the original marker and
+every original row from the comment's edit history before filing again; an empty
+replacement table would discard the earlier account.
 A hand edit during filing can cause a refusal after the evidence has been pushed;
 the comment remains unchanged by that refused amendment. It builds the role's comment first, commits the report and
 its evidence to the evidence branch without force, then creates or edits the
