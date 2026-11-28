@@ -555,6 +555,11 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(any(f.endswith('.lnk') for f in self.branch_files()))
 
+    def test_a_missing_report_is_refused_not_a_traceback(self):
+        r = self.run_filer(report=Path(self.tmp.name) / 'ABSENT.md')
+        self.assertNotIn('Traceback', r.stderr)
+        self.assert_refused_before_writing(r, 'cannot be read')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

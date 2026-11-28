@@ -215,6 +215,8 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
 
     try:
         Path(report).read_bytes().decode('utf-8')
+    except OSError as e:
+        raise Refused('refusing to archive: the report %s cannot be read (%s)' % (Path(report).name, e.strerror or e))
     except UnicodeDecodeError as e:
         raise Refused('refusing to archive: the report %s is not UTF-8 text (%s)' % (Path(report).name, e))
     add(archive_path(round_, role, label), report)
