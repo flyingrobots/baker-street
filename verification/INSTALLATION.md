@@ -55,7 +55,9 @@ The named framework exceptions retain every other source rule. Their pending
 approver fields confer no approval; the required PR examination must assess them.
 CI rejects missing, orphaned, duplicate or expired records through
 `python -m verification.check_install_exceptions`. It checks source and profile
-correspondence, required reasons and the prescribed suppression form. It reuses
+correspondence, required reasons and the prescribed suppression form. The type
+profile must retain the prescribed strict settings and exact source inventory;
+changing those settings requires a corresponding reviewed admission amendment. It reuses
 the repository-only preference admission primitives; review still decides whether
 each exception is justified. The command requires Python 3.13 and is not installed
 with the skill.

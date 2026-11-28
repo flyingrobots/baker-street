@@ -43,6 +43,7 @@ def fixture(root: Path) -> None:
         ROOT / "verification/check_install_exceptions.py",
         ROOT / "verification/install-exceptions.json",
         ROOT / "verification/install-ruff.toml",
+        ROOT / "verification/install-pyrightconfig.json",
     ]
     for source in paths:
         if source.exists():
@@ -154,6 +155,28 @@ class InstallRegistryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
         self.assertIn("require Python 3.13", result.stderr)
+
+    def test_type_profile_cannot_weaken_the_selected_examination(self) -> None:
+        """Diagnostic overrides and omitted source cannot silently weaken typing."""
+        for field, value in (
+            ("reportAssignmentType", "none"),
+            ("typeCheckingMode", "off"),
+            ("ignore", ["../scripts"]),
+            ("include", []),
+            ("include", ["../scripts/install.py"]),
+            ("executionEnvironments", [{"root": "..", "reportReturnType": False}]),
+        ):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                fixture(root)
+                path = root / "verification/install-pyrightconfig.json"
+                document = json.loads(path.read_text(encoding="utf-8"))
+                document[field] = value
+                path.write_text(json.dumps(document), encoding="utf-8")
+                result = admit(root)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("Installation exceptions refused:", result.stderr)
 
     def test_ci_invokes_the_registry_admission(self) -> None:
         """The installation job must run the gate whose refusal trials are maintained."""

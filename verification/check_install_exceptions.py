@@ -9,8 +9,41 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from verification.preference_exceptions import configured_exceptions, registry_records
-from verification.preference_proofs import PreferenceCheckError, load_json, read_text
+from verification.preference_proofs import (
+    PreferenceCheckError,
+    load_json,
+    mapping,
+    read_text,
+    strings,
+)
 from verification.preference_suppressions import source_exceptions
+
+TYPE_PROFILE = {
+    "extraPaths": [".."],
+    "typeCheckingMode": "strict",
+    "pythonVersion": "3.10",
+    "reportImportCycles": "error",
+    "reportImplicitOverride": "error",
+    "enableTypeIgnoreComments": False,
+    "executionEnvironments": [
+        {"root": "../tests", "pythonVersion": "3.10"},
+        {"root": "../scripts", "pythonVersion": "3.10"},
+        {
+            "root": "../verification/check_install_exceptions.py",
+            "pythonVersion": "3.13",
+        },
+    ],
+}
+
+
+def check_type_profile(root: Path, sources: dict[str, str]) -> None:
+    """Require the prescribed strict settings and every selected source file."""
+    profile = mapping(load_json(root / "verification/install-pyrightconfig.json"))
+    included = strings(profile.pop("include", None))
+    if set(included) != {"../" + name for name in sources}:
+        raise PreferenceCheckError("type_profile_inventory")
+    if json.dumps(profile, sort_keys=True) != json.dumps(TYPE_PROFILE, sort_keys=True):
+        raise PreferenceCheckError("type_profile_settings")
 
 
 class Arguments(argparse.Namespace):
@@ -32,6 +65,7 @@ def examine(root: Path) -> int:
         root / "verification/check_install_exceptions.py",
     }
     sources = {path.relative_to(root).as_posix(): read_text(path) for path in paths}
+    check_type_profile(root, sources)
     records = registry_records(
         load_json(root / "verification/install-exceptions.json"),
         sources,
