@@ -173,6 +173,27 @@ class PreferenceCheckTests(unittest.TestCase):
         with self.assertRaisesRegex(PreferenceCheckError, "ambiguous_symbol"):
             definitions("def repeated(): pass\ndef repeated(): pass\n")
 
+    def test_deprecated_top_level_suppressions_are_refused(self) -> None:
+        """Ruff still honours its former configuration spelling."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture(root)
+            for field, value in (
+                ("ignore", ["S603"]),
+                ("extend-ignore", ["S603"]),
+                ("per-file-ignores", {"*.py": ["S603"]}),
+                ("extend-per-file-ignores", {"*.py": ["S603"]}),
+            ):
+                with (
+                    self.subTest(field=field),
+                    self.assertRaisesRegex(
+                        PreferenceCheckError, "broad_lint_suppression"
+                    ),
+                ):
+                    check_exceptions(
+                        root, registry(), {"lint": {}, field: value}, TODAY
+                    )
+
     def test_configuration_cannot_add_a_broad_or_unregistered_waiver(self) -> None:
         """Configured exceptions must be permitted, registered and annotated."""
         with tempfile.TemporaryDirectory() as temporary:

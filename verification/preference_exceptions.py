@@ -73,7 +73,18 @@ def configured_exceptions(
     records: dict[str, tuple[str, str, tuple[str, ...]]],
 ) -> dict[str, tuple[str, str, tuple[str, ...]]]:
     """Reconcile only the named unittest framework exceptions with Ruff settings."""
-    lint = mapping(mapping(config).get("lint"))
+    settings = mapping(config)
+    if any(
+        settings.get(field)
+        for field in (
+            "ignore",
+            "extend-ignore",
+            "per-file-ignores",
+            "extend-per-file-ignores",
+        )
+    ):
+        raise PreferenceCheckError("broad_lint_suppression")
+    lint = mapping(settings.get("lint"))
     if any(
         lint.get(field)
         for field in ("ignore", "extend-ignore", "extend-per-file-ignores")
