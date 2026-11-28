@@ -151,7 +151,14 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
     add(archive_path(round_, role, label), report)
     if evidence:
         root = Path(evidence)
-        for dirpath, dirnames, filenames in os.walk(root):
+        if not root.is_dir():
+            raise Refused('refusing to archive: the evidence %s is not a directory' % root.name)
+
+        def unreadable(error):
+            raise Refused('refusing to archive: the evidence under %s cannot be read (%s)'
+                          % (root.name, error.strerror or error))
+
+        for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
             dirnames[:] = sorted(d for d in dirnames if not any(fnmatch.fnmatch(d, p) for p in excludes))
             for name in sorted(filenames):
                 src = Path(dirpath) / name

@@ -203,6 +203,32 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
         self.assertEqual(self.comments(), [])
 
+    def assert_refused_before_writing(self, r, phrase):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn(phrase, r.stderr)
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        self.assertEqual(self.comments(), [])
+
+    def test_missing_evidence_directory_stops_the_filer(self):
+        self.evidence = self.evidence / 'absent'
+        self.assert_refused_before_writing(self.run_filer(), 'evidence')
+
+    def test_evidence_that_is_a_file_stops_the_filer(self):
+        self.evidence = self.evidence / 'probes' / 'attack.ts'
+        self.assert_refused_before_writing(self.run_filer(), 'evidence')
+
+    @unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root reads every directory')
+    def test_an_unreadable_evidence_subdirectory_stops_the_filer(self):
+        locked = self.evidence / 'locked'
+        (locked / 'inner').mkdir(parents=True)
+        (locked / 'inner' / 'out.txt').write_text('hidden\n')
+        locked.chmod(0o000)
+        try:
+            r = self.run_filer()
+        finally:
+            locked.chmod(0o755)
+        self.assert_refused_before_writing(r, 'evidence')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
