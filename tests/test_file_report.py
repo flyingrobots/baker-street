@@ -652,6 +652,22 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(self.run_filer().returncode, 0)
         self.assertIn('round-1/evidence/moriarty/probes/probe.log', self.branch_files())
 
+    def test_a_symlink_on_the_fetched_branch_cannot_lead_a_write_outside(self):
+        t = Path(self.tmp.name)
+        self.assertEqual(self.run_filer().returncode, 0)
+        outside = t / 'outside'
+        outside.mkdir()
+        work = t / 'work'
+        git('clone', '-q', '--branch', 'baker-street/pr-7', str(self.remote), str(work))
+        (work / 'round-2').symlink_to(outside, target_is_directory=True)
+        git('-C', str(work), 'add', 'round-2')
+        git('-C', str(work), '-c', 'user.name=T', '-c', 'user.email=t@example.test', 'commit', '-q', '-m', 'plant')
+        git('-C', str(work), 'push', '-q', 'origin', 'HEAD:refs/heads/baker-street/pr-7')
+        r = self.run_filer(round_=2)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('symlink', r.stderr)
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_a_symlinked_report_or_evidence_directory_is_refused(self):
         t = Path(self.tmp.name)
         linked_report = t / 'LINKED.md'

@@ -320,6 +320,12 @@ def archive(args, files, branch):
             if exists:
                 git(tmp, 'fetch', '-q', 'origin', 'refs/heads/%s' % branch)
                 git(tmp, 'checkout', '-q', '-B', branch, 'FETCH_HEAD')
+                links = [line.split('\t', 1)[1] for line in git(tmp, 'ls-files', '-s', '-z').split('\0')
+                         if line.startswith('120000 ')]
+                if links:
+                    # A link on the branch could carry a write outside this checkout.
+                    raise RuntimeError('%s contains a symlink (%s); nothing was filed. Remove it from the branch first'
+                                       % (branch, ', '.join(links)))
                 index = Path(tmp) / 'README.md'
                 if not index.is_file() or INDEX_SIGNATURE not in index.read_text(encoding='utf-8', errors='replace'):
                     # Someone else's branch of that name: replacing its README would misdescribe it.
