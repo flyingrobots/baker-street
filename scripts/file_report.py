@@ -202,6 +202,8 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
                     raise Refused('refusing to archive: the evidence contains a symlink, %s'
                                   % (Path(dirpath) / name).relative_to(root).as_posix())
             for name in sorted(filenames):
+                if any(fnmatch.fnmatch(name, p) for p in excludes):
+                    continue
                 src = Path(dirpath) / name
                 rel = src.relative_to(root).as_posix()
                 if src.resolve() == Path(report).resolve():
@@ -341,7 +343,7 @@ def parse(argv):
     p.add_argument('--report', required=True, help='the report file')
     p.add_argument('--label', help='distinguishes two reports of one role in one round, e.g. first, repairs')
     p.add_argument('--evidence', help='directory of the role\'s evidence: probes, inputs, commands, outputs, tests')
-    p.add_argument('--exclude', action='append', default=list(EXCLUDES), help='directory name pattern to leave out')
+    p.add_argument('--exclude', action='append', default=list(EXCLUDES), help='directory or file name pattern to leave out')
     p.add_argument('--max-file-bytes', type=int, default=2_000_000)
     p.add_argument('--tldr', help='the comment\'s TL;DR; required for a role with a comment')
     p.add_argument('--who', required=True, help='agent and model, or person, for the Changelog')

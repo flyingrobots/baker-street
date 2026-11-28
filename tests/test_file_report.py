@@ -359,6 +359,13 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn('Traceback', r.stderr)
         self.assert_refused_before_writing(r, 'cannot be read')
 
+    def test_exclude_also_leaves_out_matching_files(self):
+        (self.evidence / 'probes' / 'baker-street-v9.zip').write_bytes(b'PK\x03\x04\x00')
+        r = self.run_filer('--exclude', '*.zip')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(any(f.endswith('.zip') for f in self.branch_files()))
+        self.assertIn('round-1/evidence/moriarty/probes/attack.ts', self.branch_files())
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
