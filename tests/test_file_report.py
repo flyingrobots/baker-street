@@ -652,6 +652,16 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(self.run_filer().returncode, 0)
         self.assertIn('round-1/evidence/moriarty/probes/probe.log', self.branch_files())
 
+    def test_a_symlinked_report_or_evidence_directory_is_refused(self):
+        t = Path(self.tmp.name)
+        linked_report = t / 'LINKED.md'
+        linked_report.symlink_to(self.report)
+        self.assert_refused_before_writing(self.run_filer(report=linked_report), 'symlink')
+        linked_evidence = t / 'linked-evidence'
+        linked_evidence.symlink_to(self.evidence, target_is_directory=True)
+        self.evidence = linked_evidence
+        self.assert_refused_before_writing(self.run_filer(), 'symlink')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)

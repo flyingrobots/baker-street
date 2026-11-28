@@ -222,6 +222,9 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
         problems.extend((dst, k, e) for k, e in scan(text))
         files[dst] = text.encode('utf-8')
 
+    for given, what in ((report, 'report'), (evidence, 'evidence directory')):
+        if given and Path(given).is_symlink():
+            raise Refused('refusing to archive: the %s %s is a symlink; name the file itself' % (what, Path(given).name))
     try:
         Path(report).read_bytes().decode('utf-8')
     except OSError as e:
