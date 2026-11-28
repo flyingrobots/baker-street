@@ -29,6 +29,8 @@ EXCLUDES = ('.git', 'node_modules', 'copy', 'base-copy', 'tree-*', 'subject')
 FULL_ID = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
 CHANGELOG_HEADER = '| Timestamp | HEAD SHA | What changed? | Who did it? | Why? |'
 CHANGELOG_MARK = '<!-- baker-street:changelog -->'
+SECTIONS_START = '<!-- baker-street:sections -->'
+SECTIONS_END = '<!-- baker-street:sections-end -->'
 CREDENTIALS = [
     ('GitHub token', re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})')),
     ('AWS access key', re.compile(r'\bAKIA[0-9A-Z]{16}\b')),
@@ -94,22 +96,39 @@ def parse_changelog(body):
     return rows
 
 
-def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row):
+def earlier_sections(body):
+    """The report comment's dated sections, exactly as written, or '' for a comment without them."""
+    if SECTIONS_START not in body or SECTIONS_END not in body:
+        return ''
+    return body.split(SECTIONS_START, 1)[1].rsplit(SECTIONS_END, 1)[0].strip('\n')
+
+
+def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row, sections=None, heading=None):
+    """The role's comment. For the report role, `sections` holds the earlier dated sections, kept as written,
+    and the new report is appended below them under `heading`; other roles show only the latest report."""
     title = 'Baker Street: ' + TITLES.get(role, role)
     links = '\n'.join('- [%s](%s)' % pair for pair in earlier) or '- none'
     changelog = '\n'.join([CHANGELOG_MARK, '## Changelog', '', CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
                           + ['| %s |' % ' | '.join(r) for r in list(rows) + [row]])
 
     def body(inline):
+        if sections is not None:
+            dated = '### %s\n\n%s' % (heading or 'Filed %s' % row[0], inline)
+            inline = '\n'.join([SECTIONS_START, '\n\n'.join(filter(None, [sections, dated])), SECTIONS_END])
         return '\n'.join([
             marker(role, pr), '## ' + title, '', '**TL;DR.** ' + tldr, '',
             '**Latest report:** [the full report](%s), on the evidence branch. Earlier reports:' % report_url,
             links, '', inline, '', changelog, ''])
 
-    full = body('<details><summary>Latest report</summary>\n\n%s\n\n</details>' % report)
+    full = body('<details><summary>%s</summary>\n\n%s\n\n</details>'
+                % ('Report' if sections is not None else 'Latest report', report))
     if len(full) < COMMENT_LIMIT:
         return full
-    return body('The latest report is too long for a comment; read [the full report](%s).' % report_url)
+    short = body('The report is too long for a comment; read [the full report](%s).' % report_url)
+    if len(short) < COMMENT_LIMIT:
+        return short
+    raise RuntimeError('the %s comment has reached GitHub\'s %d-character limit; its earlier sections are kept '
+                       'as written, so the new report is archived but not posted' % (role, COMMENT_LIMIT))
 
 
 def gh(*args):
@@ -255,7 +274,10 @@ def update_comment(args, branch, files):
            args.who, args.why)
     body = render_comment(args.role, args.repo, args.pr, args.tldr, files[current].decode('utf-8'), base + quote(current),
                           [(p.split('/')[0].replace('-', ' ').capitalize() + ': ' + Path(p).stem, base + quote(p)) for p in earlier],
-                          parse_changelog(existing['body']) if existing else [], row)
+                          parse_changelog(existing['body']) if existing else [], row,
+                          sections=(earlier_sections(existing['body']) if existing else '') if args.role == 'report' else None,
+                          heading='Round %d%s, filed %s for `%s`' % (args.round, ' (%s)' % args.label if args.label else '',
+                                                                   row[0], args.head[:7]))
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump({'body': body}, f)
     try:

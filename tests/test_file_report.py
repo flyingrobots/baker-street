@@ -273,6 +273,32 @@ class FilerEndToEndTests(unittest.TestCase):
         index = git('--git-dir', str(self.remote), 'show', 'baker-street/pr-7:README.md')
         self.assertIn('[moriarty-first pass](round-1/moriarty-first%20pass.md)', index)
 
+    def test_the_report_comment_keeps_every_rounds_section_as_written(self):
+        first = Path(self.tmp.name) / 'REPORT-1.md'
+        first.write_text('FIRST DECISION: NOT READY.\n')
+        second = Path(self.tmp.name) / 'REPORT-2.md'
+        second.write_text('SECOND DECISION: READY.\n')
+        self.assertEqual(self.run_filer('--role', 'report', report=first).returncode, 0)
+        [c] = self.comments()
+        section = c['body'][c['body'].index('### Round 1'):c['body'].index('FIRST DECISION')]
+        r = self.run_filer('--role', 'report', round_=2, report=second)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        [c] = self.comments()
+        body = c['body']
+        self.assertIn(section + 'FIRST DECISION: NOT READY.', body)
+        self.assertLess(body.index('FIRST DECISION'), body.index('SECOND DECISION'))
+        self.assertIn('**TL;DR.** Round 2.', body)
+        self.assertNotIn('Round 1.', body.split('**TL;DR.**', 1)[1].split('\n', 1)[0])
+        self.assertEqual(len(file_report.parse_changelog(body)), 2)
+
+    def test_an_investigators_comment_still_shows_only_the_latest_report(self):
+        self.assertEqual(self.run_filer().returncode, 0)
+        self.report.write_text('# Moriarty\n\nRound two findings.\n')
+        self.assertEqual(self.run_filer(round_=2).returncode, 0)
+        [c] = self.comments()
+        self.assertIn('Round two findings.', c['body'])
+        self.assertNotIn('Probe ran from', c['body'])
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
