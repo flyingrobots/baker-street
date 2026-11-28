@@ -166,12 +166,14 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes):
         problems.extend((dst, k, e) for k, e in scan(dst))
         raw = src.read_bytes()
         try:
-            text = redact(raw.decode('utf-8'), home)
+            text = raw.decode('utf-8')
         except UnicodeDecodeError:
-            # Undecodable bytes cannot be redacted without altering them: refuse any finding, keep safe bytes.
-            problems.extend((dst, k, e) for k, e in scan(raw.decode('latin-1')))
-            files[dst] = raw
+            text = None
+        if text is None or '\0' in text:
+            # Compressed, binary or UTF-16 bytes hide their text from the scan: refuse rather than guess.
+            problems.append((dst, 'not UTF-8 text', 'cannot be examined for credentials or private paths'))
             return
+        text = redact(text, home)
         problems.extend((dst, k, e) for k, e in scan(text))
         files[dst] = text.encode('utf-8')
 

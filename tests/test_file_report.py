@@ -190,17 +190,24 @@ class FilerEndToEndTests(unittest.TestCase):
         (self.evidence / 'probes' / 'dump.bin').write_bytes(b'\xff /Users/another-person/private/workspace.txt')
         r = self.run_filer()
         self.assertEqual(r.returncode, 2, r.stdout)
-        self.assertIn('home path', r.stderr)
+        self.assertIn('not UTF-8', r.stderr)
         self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
         self.assertEqual(self.comments(), [])
 
-    def test_safe_undecodable_evidence_is_archived_byte_for_byte(self):
-        (self.evidence / 'probes' / 'dump.bin').write_bytes(b'\xff\x00binary')
-        self.assertEqual(self.run_filer().returncode, 0)
-        out = subprocess.run(['git', '--git-dir', str(self.remote), 'show',
-                              'baker-street/pr-7:round-1/evidence/moriarty/probes/dump.bin'],
-                             check=True, capture_output=True).stdout
-        self.assertEqual(out, b'\xff\x00binary')
+    def test_any_evidence_that_is_not_utf8_text_stops_the_filer(self):
+        import gzip
+        token = 'ghp_' + 'E' * 36
+        for name, data in (('plain.bin', b'\xff\x00binary'),
+                           ('utf16.txt', ('token ' + token).encode('utf-16')),
+                           ('utf16le.txt', ('token ' + token).encode('utf-16-le')),
+                           ('log.gz', gzip.compress(('token ' + token).encode()))):
+            with self.subTest(name=name):
+                path = self.evidence / 'probes' / name
+                path.write_bytes(data)
+                try:
+                    self.assert_refused_before_writing(self.run_filer(), 'not UTF-8')
+                finally:
+                    path.unlink()
 
     def test_a_report_that_is_not_utf8_stops_the_filer_before_any_push(self):
         self.report.write_bytes(b'# Moriarty\n\xff\n')
