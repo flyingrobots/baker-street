@@ -107,7 +107,7 @@ def parse_changelog(body):
             break
         if set(line) <= set('|- '):
             continue
-        rows.append(tuple(cell.strip() for cell in line.strip('|').split('|')))
+        rows.append(tuple(cell.strip() for cell in re.split(r'(?<!\\)\|', line[1:-1] if line.endswith('|') else line[1:])))
     return rows
 
 
@@ -120,6 +120,11 @@ def earlier_sections(body):
     return body.split(SECTIONS_START, 1)[1].rsplit(SECTIONS_END, 1)[0].strip('\n')
 
 
+def cell(text):
+    """A Changelog cell: one line, with its pipes escaped so the table keeps five columns."""
+    return re.sub(r'(?<!\\)\|', r'\\|', ' '.join(str(text).split()))
+
+
 def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row, sections=None, heading=None):
     """The role's comment: a TL;DR, the latest report (inline when it fits), links to the other reports, and the
     Changelog. For the report role, `sections` holds the earlier dated sections, kept as written; a new section
@@ -127,7 +132,7 @@ def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row,
     title = 'Baker Street: ' + TITLES.get(role, role)
     links = '\n'.join('- [%s](%s)' % pair for pair in earlier) or '- none'
     changelog = '\n'.join([CHANGELOG_MARK, '## Changelog', '', CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
-                          + ['| %s |' % ' | '.join(r) for r in list(rows) + [row]])
+                          + ['| %s |' % ' | '.join(r) for r in list(rows) + [tuple(map(cell, row))]])
     kept = []
     if sections is not None:
         dated = '#### %s\n\n**TL;DR.** %s\n\n[The report](%s), on the evidence branch.' % (

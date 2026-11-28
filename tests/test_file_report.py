@@ -475,6 +475,14 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(self.run_filer(round_=2).returncode, 0)
         self.assertEqual(len(self.comments()), 1)
 
+    def test_a_pipe_or_newline_in_a_changelog_cell_keeps_the_table_whole(self):
+        self.assertEqual(self.run_filer('--why', 'review | first\npass').returncode, 0)
+        self.assertEqual(self.run_filer(round_=2).returncode, 0)
+        [c] = self.comments()
+        rows = file_report.parse_changelog(c['body'])
+        self.assertEqual([len(r) for r in rows], [5, 5])
+        self.assertEqual(rows[0][4], 'review \\| first pass')
+
     def test_dry_run_writes_nothing(self):
         r = self.run_filer('--dry-run')
         self.assertEqual(r.returncode, 0, r.stderr)
