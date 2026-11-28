@@ -11,6 +11,7 @@ from typing import TypedDict
 
 from verification.check_install_coverage import (
     CHECKER_FILE,
+    CHECKER_FILES,
     INSTALL_FILES,
     check_report,
     main,
@@ -25,7 +26,7 @@ class FileProof(TypedDict):
 
 
 def proof() -> dict[str, object]:
-    """Supply four exact 95/100 records, independent of any producer's percentages."""
+    """Supply five exact 95/100 records, independent of any producer's percentages."""
     return {
         "meta": {"branch_coverage": True},
         "files": {
@@ -39,7 +40,7 @@ def proof() -> dict[str, object]:
                 },
                 "excluded_lines": [],
             }
-            for name in INSTALL_FILES | {CHECKER_FILE}
+            for name in INSTALL_FILES | CHECKER_FILES
         },
     }
 
@@ -57,10 +58,10 @@ class InstallCoverageTests(unittest.TestCase):
                 "covered_branches": 285,
             },
             "checker": {
-                "statements": 100,
-                "covered_statements": 95,
-                "branches": 100,
-                "covered_branches": 95,
+                "statements": 200,
+                "covered_statements": 190,
+                "branches": 200,
+                "covered_branches": 190,
             },
         }
         self.assertEqual(check_report(proof()), expected)
@@ -88,7 +89,7 @@ class InstallCoverageTests(unittest.TestCase):
                         },
                         "excluded_lines": [],
                     }
-                    for path in INSTALL_FILES | {CHECKER_FILE}
+                    for path in INSTALL_FILES | CHECKER_FILES
                 }
                 files[name]["summary"][key] = value
                 document["files"] = files
@@ -145,7 +146,7 @@ class InstallCoverageTests(unittest.TestCase):
                     },
                     "excluded_lines": excluded,
                 }
-                for name in INSTALL_FILES | {CHECKER_FILE}
+                for name in INSTALL_FILES | CHECKER_FILES
             }
             with (
                 self.subTest(excluded=excluded, branches=branches),
