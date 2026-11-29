@@ -21,7 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 COMMENT_LIMIT = 65536
 COMMENT_ROLES = ('holmes', 'watson', 'moriarty', 'report')
@@ -318,7 +318,24 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes, ar
             nonlocal projected
             target = match.group(2)
             angled = target.startswith('<') and target.endswith('>')
-            destination = destinations.get(unquote(target[1:-1] if angled else target))
+            spelling = target[1:-1] if angled else target
+            try:
+                parts = urlsplit(spelling)
+            except ValueError:
+                return match.group(0)
+            if parts.scheme or parts.netloc or not parts.path:
+                return match.group(0)
+
+            def lookup(path):
+                return destinations.get(path) or destinations.get(
+                    os.path.abspath(sources[dst].parent / path))
+
+            destination = lookup(unquote(spelling))
+            if destination is None:
+                destination = lookup(unquote(parts.path))
+                if destination is not None:
+                    destination += ('?' + parts.query if parts.query else '')
+                    destination += ('#' + parts.fragment if parts.fragment else '')
             if destination is None:
                 return match.group(0)
             projected += 1

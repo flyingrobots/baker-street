@@ -85,6 +85,25 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
         self.assertIn('too long for a comment', body)
         self.assertIn('<!-- baker-street:filing:', body)
 
+    def test_relative_links_follow_each_source_document_and_preserve_fragments(self):
+        exhibit = self.fixture.evidence / 'probes' / 'attack.ts'
+        note = self.fixture.evidence / 'nested' / 'note.md'
+        note.parent.mkdir()
+        note.write_text('[Nested](../probes/attack.ts#L1)\n')
+        self.fixture.report.write_text('[Relative](evidence/probes/attack.ts#L1)\n')
+        result = self.fixture.run_filer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for archived in ('round-1/moriarty.md', 'round-1/evidence/moriarty/nested/note.md'):
+            text = filer_fixtures.git('--git-dir', str(self.fixture.remote), 'show', 'baker-street/pr-7:' + archived)
+            target = text.split('](', 1)[1].split(')', 1)[0]
+            url = urlsplit(target)
+            self.assertEqual((url.scheme, url.netloc, url.fragment), ('https', 'github.com', 'L1'))
+            path = unquote(url.path.removeprefix('/o/r/blob/baker-street/pr-7/'))
+            self.assertEqual(filer_fixtures.git('--git-dir', str(self.fixture.remote), 'show',
+                                              'baker-street/pr-7:' + path), exhibit.read_text())
+        self.assertIn('https://github.com/o/r/blob/baker-street/pr-7/round-1/evidence/moriarty/probes/attack.ts#L1',
+                      self.fixture.comments()[0]['body'])
+
     def test_hand_amended_history_is_preserved_or_refused_before_publication(self):
         self.assertEqual(self.fixture.run_filer().returncode, 0)
         self.assertEqual(self.fixture.run_filer(round_=2).returncode, 0)
