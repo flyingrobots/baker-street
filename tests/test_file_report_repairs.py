@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 import unittest
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import test_file_report as filer_fixtures
 from test_file_report import HEAD, ROOT, file_report
@@ -115,13 +115,14 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
     def test_projected_links_reach_archived_exhibits_from_reports_and_comments(self):
         path = self.fixture.evidence / 'probes' / 'an exhibit (#1%).txt'
         path.write_text('An identified exhibit.\n')
-        self.fixture.report.write_text('[The exhibit](<%s>)\n' % path)
+        self.fixture.report.write_text('[The exhibit](<%s>)\n[Encoded exhibit](<%s>)\n' % (path, quote(str(path))))
         result = self.fixture.run_filer('--label', 'second inquiry')
         self.assertEqual(result.returncode, 0, result.stderr)
         archive = 'baker-street/pr-7:round-1/moriarty-second inquiry.md'
         report = filer_fixtures.git('--git-dir', str(self.fixture.remote), 'show', archive)
-        for text in (report, self.fixture.comments()[0]['body']):
-            target = text.split('[The exhibit](<', 1)[1].split('>)', 1)[0]
+        for text, label in ((text, label) for text in (report, self.fixture.comments()[0]['body'])
+                            for label in ('The exhibit', 'Encoded exhibit')):
+            target = text.split('[%s](<' % label, 1)[1].split('>)', 1)[0]
             url = urlsplit(target)
             self.assertEqual((url.scheme, url.netloc), ('https', 'github.com'))
             self.assertFalse(url.fragment)

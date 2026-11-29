@@ -21,7 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 COMMENT_LIMIT = 65536
 COMMENT_ROLES = ('holmes', 'watson', 'moriarty', 'report')
@@ -313,6 +313,20 @@ def collect(report, evidence, role, round_, label, home, excludes, max_bytes, ar
                     destinations[str(path)] = archive_base + quote(dst)
     for dst, raw in files.items():
         text, projected = raw.decode('utf-8'), 0
+
+        def project_link(match):
+            nonlocal projected
+            target = match.group(2)
+            angled = target.startswith('<') and target.endswith('>')
+            destination = destinations.get(unquote(target[1:-1] if angled else target))
+            if destination is None:
+                return match.group(0)
+            projected += 1
+            return match.group(1) + ('<' + destination + '>' if angled else destination)
+
+        # Decode only Markdown destinations for lookup; never reinterpret the exhibit's other text.
+        text = re.sub(r'(\]\([ \t]*|^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]+>|[^\s)]+)',
+                      project_link, text, flags=re.MULTILINE)
         for path in sorted(destinations, key=len, reverse=True):
             projected += text.count(path)
             text = text.replace(path, destinations[path])
