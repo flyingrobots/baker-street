@@ -165,7 +165,7 @@ def fits(body):
     return len(body.encode('utf-8')) < COMMENT_LIMIT
 
 
-def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row, sections=None, heading=None):
+def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row, sections=None, heading=None, suffix=''):
     """The role's comment: a TL;DR, the latest report (inline when it fits), links to the other reports, and the
     Changelog. For the report role, `sections` holds the earlier dated sections, kept as written; a new section
     carrying this filing's TL;DR and a link to its report is appended below them."""
@@ -185,7 +185,7 @@ def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row,
             marker(role, pr), '## ' + title, '', '**TL;DR.** ' + tldr, '',
             '**Latest report:** [the full report](%s), on the evidence branch. %s' % (
                 report_url, 'Other reports:' if sections is not None else 'Earlier reports:'),
-            links, '', inline, ''] + kept + [changelog, ''])
+            links, '', inline, ''] + kept + [changelog, '']) + suffix
 
     full = body('<details><summary>Latest report</summary>\n\n%s\n\n</details>' % report)
     if fits(full):
@@ -490,10 +490,8 @@ def build_comment(args, branch, files):
                           parse_changelog(existing['body']) if existing else [], row,
                           sections=(earlier_sections(existing['body']) if existing else '') if args.role == 'report' else None,
                           heading='Round %d%s, filed %s for `%s`' % (args.round, ' (%s)' % args.label if args.label else '',
-                                                                   row[0], args.head[:7]))
-    body += '\n' + '\n'.join(past_marks + [filing_mark]) + '\n'
-    if not fits(body):
-        raise RuntimeError('the comment has no room for the filing receipt; nothing was filed')
+                                                                   row[0], args.head[:7]),
+                          suffix='\n' + '\n'.join(past_marks + [filing_mark]) + '\n')
     return existing, body
 
 

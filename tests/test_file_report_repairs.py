@@ -76,6 +76,15 @@ class ReportFilingIntegrationRepairs(unittest.TestCase):
         self.assertIn("already filed", preview.stderr)
         self.assertEqual(self.fixture.comments(), before)
 
+    def test_receipts_do_not_prevent_a_near_limit_report_from_using_its_link(self):
+        self.fixture.report.write_text('x' * 64923)
+        result = self.fixture.run_filer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        body = self.fixture.comments()[0]['body']
+        self.assertLess(len(body.encode('utf-8')), file_report.COMMENT_LIMIT)
+        self.assertIn('too long for a comment', body)
+        self.assertIn('<!-- baker-street:filing:', body)
+
     def test_hand_amended_history_is_preserved_or_refused_before_publication(self):
         self.assertEqual(self.fixture.run_filer().returncode, 0)
         self.assertEqual(self.fixture.run_filer(round_=2).returncode, 0)
