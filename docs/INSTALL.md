@@ -87,6 +87,18 @@ web/mobile plugin distribution and an Atlas-specific installation are not
 provided or verified here. The original metadata's product labels are not
 evidence of a separate installer for those surfaces.
 
+## File a pull-request report
+
+The report filer requires a reviewed source checkout containing
+`scripts/file_report.py`; the published `v3.3.1` package does not contain it.
+The filer also requires Git, an authenticated
+GitHub CLI (`gh`), network access, and push access to the pull request's
+repository, where it writes the evidence branch `baker-street/pr-<N>`. That
+branch is as visible as the repository. Its commits carry the Git identity
+configured where the filer runs, so `user.name` and `user.email` must be set,
+and that identity is published with the branch. Without push access, the skill
+directs the reviewer to post the same comments by hand.
+
 ## Download a pinned skill package
 
 The supplied packet, case, ledger, mutant and evaluation instruments require
@@ -155,7 +167,7 @@ Follow the [minimal worked example](../examples/triage/README.md). To build the
 release locally, use a new output directory:
 
 ```sh
-python3 scripts/build_release.py --version 3.3.1 --out .runs/release-v3.3.1
+python3 scripts/build_release.py --version 3.3.2 --out .runs/release-v3.3.2
 ```
 
 Building a release also requires POSIX directory descriptors, as supplied by

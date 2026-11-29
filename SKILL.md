@@ -38,6 +38,7 @@ publication flags and their necessary preparation.
 | [Checker](roles/checker.md) | Decision check and repaired-candidate review |
 | [Stateful code review](references/stateful-code-review.md) | Moriarty, Holmes, and checker, for code with polling, saved evidence, identity/readiness decisions, or recovery commands |
 | [Packet builder](scripts/build_packet.py) | Front office, when Python is available |
+| [Report filer](scripts/file_report.py) | Front office, for every report posted to a pull request |
 
 Shared rules govern evidence handling; records own field meanings and decisions;
 the charter owns action scope; role briefs own assignments. These files remain
@@ -256,10 +257,96 @@ Preserve earlier findings and label each reassessment's actual exposure. If no
 fresh context is available, record the pass as not performed and keep that
 coverage limit visible in the decision.
 Verify evidence links resolve. A concise public summary links or encloses the
-full case. For a case posted to a GitHub pull request, ordinarily include the
-reports actually produced in separate `<details>` sections, using the public
-report form in records. Preserve corrections and redactions; do not invent
-absent testimony or publish private evidence. Publish only as authorized.
+full case. Preserve corrections and redactions; do not invent absent testimony.
+Publish only as authorized.
+
+A review posted to a pull request keeps one top-level report comment and one
+comment for each of Holmes, Watson and Moriarty that has testified. Each is
+edited in place and never posted twice by the filing account. Each role's
+comment carries that role's latest report and links to its earlier ones. The
+report comment shows the latest case and links each round's report, checker,
+blind-pass and case reports. Below them it keeps a dated section for each filing, with each round's TL;DR, stating that round's decision,
+and a link to its report. Earlier sections stay as written.
+
+Every report and the investigators' evidence (probes, inputs, commands, outputs
+and any tests Moriarty writes) go on the pull request's evidence branch,
+`baker-street/pr-<N>` in its repository, an orphan branch that is never merged.
+One comment cannot hold every report: GitHub limits a comment to 65,536
+characters. Copies of the source tree stay out; they are the repository at the
+reviewed head. The filer leaves out directories named `.git`, `node_modules`,
+`copy`, `base-copy`, `tree-*` and `subject`, and any name given with `--exclude`.
+
+The evidence branch is as visible as the repository: on a public repository
+anyone may read it, and deleting the branch later does not recall copies already
+fetched. Withhold private material: secrets, personal data, a client's papers,
+and anything the user has not cleared for that audience. Name what was withheld
+in the report. The filer refuses credentials and home paths it recognizes, but
+the scan is a backstop for common forms, not the privacy check.
+
+File every report with `scripts/file_report.py`. It redacts machine paths and
+refuses, before anything is written, a credential or home path it recognizes, a
+symlink, an unreadable file, a file that is not a regular file (a FIFO, socket or
+device), or evidence that is not UTF-8 text (leave such files out with
+`--exclude`). Before pushing, it also examines an existing comment that has lost its Changelog marker.
+The marker is `<!-- baker-street:changelog -->`. Restore the original marker and
+every original row from the comment's edit history before filing again; an empty
+replacement table would discard the earlier account.
+A hand edit during filing can cause a refusal after the evidence has been pushed;
+the comment remains unchanged by that refused amendment. It builds the role's comment first, commits the report and
+its evidence to the evidence branch without force, then creates or edits the
+comment. It edits only a comment written by the filing account, and refuses before
+pushing when another account's comment carries the role's marker; a maintainer must
+delete that comment or edit out its marker first. File all of a review's reports
+from one account. Archive-only roles
+(`checker`, `blind_pass` and `case`) are committed without a comment; the front
+office files its report comment with role `report`. File the round's `checker`,
+`blind_pass` and `case` reports before its `report`, so the report comment links
+them: the case summary under `--role report`, which the comment shows inline, and
+the full case file under `--role case`. Run it with `--dry-run` first when unsure.
+
+File two reports of one role in one round under distinct labels: Watson's first
+deposition with `--label first` and his recall with `--label repairs`, and a
+second report of any other role with its own label. The filer refuses to replace
+a filed report with different contents. If the push succeeded but the comment
+failed, run the same command again; an identical filing is accepted. Run one
+filing at a time for a pull request: the filer reads a comment again before it
+edits it, but GitHub offers no conditional edit, so overlapping filings can still
+lose an amendment.
+
+The filer needs Git, an authenticated GitHub CLI, network access, and push
+access to the pull request's repository. Without push access, or without
+authority to push, post the same comments by hand: one report comment and one
+comment for each testifying role, each with its TL;DR and Changelog. Shorten a
+report that will not fit, keep the whole in the case store, and name it as
+withheld. Say that the evidence branch was not written.
+
+Before using the example, set `REVIEWED_HEAD` to the complete lowercase commit
+ID examined in the case, and substitute the repository and filing particulars.
+
+```bash
+python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --round 2 \
+  --head "$REVIEWED_HEAD" --report MORIARTY.md --evidence evidence/moriarty \
+  --tldr "Two of fourteen attacks landed; both repaired." \
+  --who "Claude (Opus 5.5)" --why "Round 2 review" --trailer "Agent-Tool: Claude Code"
+```
+
+Every comment opens with a **TL;DR**: a few lines giving the current verdict,
+open findings and what is needed next. Rewrite the TL;DR on every edit so it
+always describes the latest state.
+
+Every comment always ends with a **Changelog** section, a table with one row
+per edit, oldest first, and a row appended on every edit:
+
+```markdown
+## Changelog
+
+| Timestamp | HEAD SHA | What changed? | Who did it? | Why? |
+| --- | --- | --- | --- | --- |
+| 2026-11-27 21:04 UTC | `be95805` | First case posted | Claude (Opus 5.5) | Review requested |
+```
+
+Timestamps are UTC; the HEAD SHA is the pull request's head commit the edit
+assessed; "Who did it?" names the agent and model, or the person.
 
 ## 6. Carry out chartered work
 
