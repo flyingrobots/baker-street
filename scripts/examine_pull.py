@@ -7,7 +7,7 @@ import signal
 import sys
 import time
 
-from . import build_case, build_packet
+from . import build_case, build_packet, examination_decision
 from .examination_process import ExaminationError, ask
 from .examination_source import REF, admit, digest, limitation, read_bounded
 
@@ -125,11 +125,15 @@ class Case:
     def reconcile(self):
         reply = fields(self.phase(
             'adjudicate', 'holmes', ASSESS
-            + 'Return one JSON object with decision, findings, rulings, summary, title, opening and closing. '
-            + 'The narrative passages are period prose without Markdown quote prefixes. '
-            + 'Use the canonical case enums and include a concrete source locator for each finding.',
+            + 'Return a JSON object with decision, findings, rulings, summary, title, opening, closing, '
+            + 'coverage_matrix and obligations. Use canonical finding enums and cite concrete sources. '
+            + 'An obligation has id, claim, status (HOLDS, FAILS or UNRESOLVED), and evidence. '
+            + 'A coverage row has id, disposition (NOT_EXERCISED or INAPPLICABLE), material (boolean), '
+            + 'and reason. Account for each row: ' + ', '.join(examination_decision.COVERAGE) + '. '
+            + 'Mark material true wherever the decision requires runtime evidence. '
+            + 'The short narrative passages are period prose without Markdown quote prefixes.',
             testimony=self.testimony,
-        ), 'decision findings rulings summary title opening closing')
+        ), 'decision findings rulings summary title opening closing coverage_matrix obligations')
         decision = reply['decision']
         if not isinstance(decision, str) or decision not in DECISIONS:
             raise ExaminationError('The proposed decision is not canonical.')
@@ -138,9 +142,7 @@ class Case:
                     or 'user_acceptance' in finding or 'EXECUTED' in finding.get('basis', [])
                     or (finding.get('disposition') == 'REQUIRED_REPAIR' and not finding.get('sources'))):
                 raise ExaminationError('The adjudication claimed authority or evidence absent from the commission.')
-        proposed = dict(self.record, decision=decision, findings=reply['findings'],
-                        rulings=reply['rulings'])
-        build_case.validate(proposed)
+        proposed = examination_decision.assemble(self.record, reply)
         self.prose = {name: report_text(reply[name]) for name in ('title', 'opening', 'closing', 'summary')}
         if len(self.prose['title'].splitlines()) != 1:
             raise ExaminationError('The case title must occupy one line.')
@@ -174,30 +176,36 @@ class Case:
             self.keep('recall', reply['report'])
             self.record['probe_triage'] = reply['probe_triage']
             self.record['notes']['repair_menu'] = reply['repair_menu']
-        if self.record['notes']['limitation']:
-            self.record['decision'] = 'INVESTIGATION_REQUIRED'
-            self.prose['summary'] = self.record['notes']['limitation']
+        investigations = self.record['notes']['investigations_needed']
+        if investigations and self.record['decision'] == 'INVESTIGATION_REQUIRED':
+            self.prose['summary'] = 'Further evidence is required. ' + ' '.join(investigations)
             self.prose['closing'] = 'My companion closed the folio. “We must wait for the remaining leaves.”'
         self.record['notes']['verdict_reason'] = self.prose['summary']
+        self.record['notes']['publication'] = self.prose
+        checks = examination_decision.check_plan(self.record)
         build_case.write_case(self.record, self.out / 'proposal')
         reply = fields(self.phase(
             'checker', 'checker',
-            'Return one JSON object with decision and report. Use the proposed verdict only if warranted. '
-            'If a material obligation has no warrant, choose INVESTIGATION_REQUIRED and explain the gap. '
-            'Account for each finding and probe disposition. Cite testimony and sealed evidence.',
-            testimony=self.testimony, proposed_case=self.record,
-        ), 'decision report')
+            'Return one JSON object with decision, report and checks. Each check entry has id, result '
+            '(HOLDS, FAILS or UNRESOLVED), and evidence. HOLDS means the assigned claim, limitation or '
+            'disposition is warranted as recorded, even if it describes an open matter. '
+            'Account for every assigned ID, including the intended public text. Cite sealed evidence.',
+            testimony=self.testimony, proposed_case=self.record, check_ids=checks,
+        ), 'decision report checks')
         self.keep('checker', reply['report'])
         self.header['reviewer_basis'] = 'FRESH_AGENT'
-        if reply['decision'] != self.record['decision']:
-            raise ExaminationError('The decision checker did not warrant the proposed verdict.')
+        observed = examination_decision.checker_record(reply, checks)
+        self.record['notes']['decision_checks'] = observed
+        if (reply['decision'] != self.record['decision']
+                or any(row['result'] != 'HOLDS' for row in observed.values())):
+            raise ExaminationError('The decision checker did not warrant the proposed case.')
         self.record['notes']['checker'] = 'The fresh checker returned the recorded decision.'
-        self.record['notes']['publication'] = self.prose
 
     def finish(self, reason=None):
         if reason:
             self.record['decision'] = 'INVESTIGATION_REQUIRED'
             self.record['notes']['verdict_reason'] = reason
+            self.record['notes'].setdefault('investigations_needed', []).append(reason)
         json_file(self.out / 'case.json', self.record)
         build_case.write_case(self.record, self.out / 'papers')
 

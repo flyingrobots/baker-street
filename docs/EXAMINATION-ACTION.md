@@ -70,7 +70,9 @@ The examination reads at most 40 changed files and 64 KiB of sealed evidence.
 Each request is bounded to 256 KiB, replies to 48 KiB, and the built-in adapter
 asks for up to 3,000 output tokens per request. There are at most six single
 requests with no retries. Each phase has 45 seconds within a 240-second
-examination. GitHub serialises commissions for the same pull request. Costs
+examination. GitHub serialises commissions for the same pull request. A new commission can
+replace one already pending. Repository readers with access to the workflow run
+may obtain its artifacts. Costs
 depend on the selected model. The workflow neither checks out nor runs the
 inspected code, including code from a fork. The diff alone may lack the callers,
 runtime observations, or complete patches needed for a decision. The case then
@@ -112,7 +114,7 @@ adapter to run.
 Every invocation receives one UTF-8 JSON object on standard input. The
 `protocol` field is `baker-street/examination-1`. The `phase` selects the
 reply; `instructions` carries the trusted role packet and assignment;
-`evidence`, `testimony`, `provisional_findings`, and `proposed_case` carry
+`evidence`, `testimony`, `provisional_findings`, `proposed_case`, and `check_ids` carry
 data where present. The adapter must begin a fresh isolated inquiry on every
 call, keep the trusted instructions distinct from evidence, and refrain from
 executing inspected source. It must bound provider work, avoid background
@@ -123,14 +125,17 @@ obligation unresolved.
 | Phase | Reply fields |
 | --- | --- |
 | `watson`, `holmes`, `moriarty` | `report` |
-| `adjudicate` | `decision`, `findings`, `rulings`, `summary`, `title`, `opening`, `closing` |
+| `adjudicate` | `decision`, `findings`, `rulings`, `summary`, `title`, `opening`, `closing`, `coverage_matrix`, `obligations` |
 | `recall` | `report`, `repair_menu`, `probe_triage` |
-| `checker` | `decision`, `report` |
+| `checker` | `decision`, `report`, `checks` |
 
-Reports and prose fields take strings. Findings, rulings, repairs and probe
+Reports and prose fields take nonempty strings up to 10 KiB apiece.
+The case title fits on one line. Replies contain exactly the documented fields. Findings, rulings, repairs and probe
 triage take arrays of objects under the [record rules](../references/records.md).
 The checker compares the proposed verdict with the evidence and records any
-missing warrant. The operator can try a local executable with
+missing warrant. It returns each assigned ID, a `HOLDS`, `FAILS`, or
+`UNRESOLVED` result and its evidence. A material obligation needing runnable
+verification stays open in this source-only route. The operator can try a local executable with
 `python -m scripts.examine_pull --help`; its adapter arguments belong to the
 local operator. The repository’s tests exercise the open protocol and the
 built-in adapter’s HTTPS request and reply contract with synthetic evidence.

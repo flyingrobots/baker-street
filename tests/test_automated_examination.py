@@ -35,12 +35,21 @@ with Path(sys.argv[1]).open('a') as out:
 if request['phase'] == 'adjudicate':
     reply = {'decision':'READY','findings':[],'rulings':[],'summary':'The examined contract holds.',
              'title':'The Case of the Counter','opening':'Watson examined the papers.',
-             'closing':'Holmes returned the folio.'}
+             'closing':'Holmes returned the folio.',
+             'coverage_matrix':[{'id':row, 'disposition':'INAPPLICABLE', 'material':False,
+                                  'reason':'This pure source patch has no stateful behavior.'}
+                                 for row in ('polling-and-retry','saved-evidence','identity-and-readiness',
+                                             'cli-and-recovery','repository-conventions')],
+             'obligations':[{'id':'counter', 'claim':'The counter amendment is narrow.',
+                              'status':'HOLDS', 'evidence':'The changed expression in counter.py.'}]}
 elif request['phase'] == 'recall':
     reply = {'report':'I examined the proposed repairs.','repair_menu':[],'probe_triage':[]}
 
 elif request['phase'] == 'checker':
-    reply = {'decision':'READY','report':'I checked the evidence and the ruling.'}
+    reply = {'decision':request['proposed_case']['decision'],
+             'report':'I checked the evidence and the ruling.',
+             'checks':[{'id':check_id, 'result':'HOLDS', 'evidence':'The supplied case and patch.'}
+                        for check_id in request['check_ids']]}
 else:
     reply = {'report':'I examined the assigned papers.'}
 print(json.dumps(reply))
@@ -73,11 +82,39 @@ class AutomatedExaminationTests(ExaminationFixture, unittest.TestCase):
             self.assertEqual(call['evidence']['title'], 'Guard the counter')
         record = json.loads((destination / 'case.json').read_text())
         self.assertEqual(record['decision'], 'READY')
+        self.assertEqual(len(record['coverage_matrix']), 5)
+        self.assertIn('publication', calls[-1]['proposed_case']['notes'])
+        self.assertIn('publication', record['notes']['decision_checks'])
         for call in calls:
             expected = hashlib.sha256(call['instructions'].encode()).hexdigest()
             self.assertEqual(record['notes']['packet_sha256'][call['phase']], expected)
         self.assertTrue((destination / 'papers' / 'CASE_FILE.md').is_file())
         self.assertTrue((destination / 'testimony' / 'checker.md').is_file())
+
+    def test_unexercised_material_coverage_is_retained_as_an_investigation(self):
+        original = self.adapter.read_text()
+        extra = """if request['phase'] == 'adjudicate':
+    reply['coverage_matrix'][0].update(disposition='NOT_EXERCISED', material=True,
+                                       reason='Exercise recovery after a timeout.')
+"""
+        self.adapter.write_text(original.replace('print(json.dumps(reply))', extra + 'print(json.dumps(reply))'))
+        result, destination = self.examine()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = json.loads((destination / 'case.json').read_text())
+        self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+        self.assertIn('Exercise recovery after a timeout.', record['notes']['investigations_needed'])
+
+    def test_a_checker_agreement_without_all_assigned_checks_is_unresolved(self):
+        original = self.adapter.read_text()
+        extra = """if request['phase'] == 'checker':
+    reply['checks'].pop()
+"""
+        self.adapter.write_text(original.replace('print(json.dumps(reply))', extra + 'print(json.dumps(reply))'))
+        result, destination = self.examine(tier='triage')
+        self.assertNotEqual(result.returncode, 0)
+        record = json.loads((destination / 'case.json').read_text())
+        self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+        self.assertIn('every assigned particular', record['notes']['verdict_reason'])
 
     def test_an_advanced_head_is_rejected_before_the_adapter_runs(self):
         snapshot = json.loads(self.snapshot.read_text())
