@@ -247,6 +247,7 @@ sys.exit(responses_adapter.main())
         self.assertEqual(commit.returncode, 0, commit.stderr)
 
     def test_publication_requires_authority_and_refuses_a_changed_body(self):
+        from scripts import case_comment, formal_review
         from scripts.examination_process import ExaminationError
         from scripts.publish_examination import publish
 
@@ -275,8 +276,14 @@ sys.exit(responses_adapter.main())
         args.round = 1
 
         def check_filing(command):
-            formal = json.loads(Path(command[command.index('--formal-review') + 1]).read_text())
-            self.assertIn('body_sha256', formal['basis'])
+            formal_path = Path(command[command.index('--formal-review') + 1])
+            basis, summary, _ = formal_review.read_record(
+                formal_path, lambda text, _field: text, case_comment.unique_fields,
+            )
+            self.assertIn('body_sha256', basis)
+            self.assertTrue(summary)
+            prose_path = Path(command[command.index('--case-post') + 1])
+            self.assertEqual(case_comment.read_prose(prose_path).verdict, 'READY')
             self.assertIn('--case-post', command)
             self.assertNotIn('--dry-run', command)
             report = Path(command[command.index('--report') + 1]).read_text()

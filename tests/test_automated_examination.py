@@ -148,6 +148,19 @@ class AutomatedExaminationTests(ExaminationFixture, unittest.TestCase):
                 )
                 self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
 
+    def test_prose_above_publication_allowance_cannot_become_a_checked_case(self):
+        original = self.adapter.read_text()
+        extra = """if request['phase'] == 'adjudicate':
+    for name in ('title', 'opening', 'closing'):
+        reply[name] = 'clerk * ' * 1250
+"""
+        self.adapter.write_text(original.replace('print(json.dumps(reply))', extra + 'print(json.dumps(reply))'))
+        result, destination = self.examine(tier='triage')
+        self.assertNotEqual(result.returncode, 0)
+        record = json.loads((destination / 'case.json').read_text())
+        self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+        self.assertIn('publication allowance', record['notes']['verdict_reason'])
+
     def test_noncanonical_json_values_leave_a_readable_unresolved_case(self):
         original = self.adapter.read_text()
         for name, wire in [('overflow', '1e999'), ('surrogate', '"\\ud800"')]:

@@ -135,8 +135,11 @@ obligation unresolved.
 | `recall` | `report`, `repair_menu`, `probe_triage` |
 | `checker` | `decision`, `report`, `checks` |
 
-Reports and prose fields take nonempty strings up to 10 KiB apiece.
-The case title fits on one line. Replies contain exactly the documented fields. Findings, rulings, repairs and probe
+The `report` field takes up to 10 KiB. The one-line `title` takes 256 UTF-8
+bytes. `opening` and `closing` each take 2 KiB, and `summary` takes 4 KiB.
+These bounds leave room for escaping and metadata within the public readers'
+32 KiB JSON allowances. Replies contain nonempty text and exactly the
+documented fields. Findings, rulings, repairs and probe
 triage take arrays of objects under the [record rules](../references/records.md).
 The checker compares the proposed verdict with the evidence and records any
 missing warrant. It returns each assigned ID, a `HOLDS`, `FAILS`, or
