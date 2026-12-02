@@ -1,5 +1,6 @@
 """The reusable examiner runs every required phase over a sealed, inert PR snapshot."""
 
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -67,7 +68,14 @@ class AutomatedExaminationTests(ExaminationFixture, unittest.TestCase):
                          ['watson', 'holmes', 'moriarty', 'adjudicate', 'recall', 'checker'])
         self.assertEqual(calls[0]['evidence']['head'], HEAD)
         self.assertNotIn('testimony', calls[0])
-        self.assertEqual(json.loads((destination / 'case.json').read_text())['decision'], 'READY')
+        for call in calls:
+            self.assertNotIn('Guard the counter', call['instructions'])
+            self.assertEqual(call['evidence']['title'], 'Guard the counter')
+        record = json.loads((destination / 'case.json').read_text())
+        self.assertEqual(record['decision'], 'READY')
+        for call in calls:
+            expected = hashlib.sha256(call['instructions'].encode()).hexdigest()
+            self.assertEqual(record['notes']['packet_sha256'][call['phase']], expected)
         self.assertTrue((destination / 'papers' / 'CASE_FILE.md').is_file())
         self.assertTrue((destination / 'testimony' / 'checker.md').is_file())
 

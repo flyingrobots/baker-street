@@ -101,13 +101,15 @@ class Case:
         allowance = min(self.deadline - time.monotonic(), self.args.phase_seconds)
         if allowance <= 0:
             raise ExaminationError('The examination exceeded its total time allowance.')
-        header = dict(self.header, phase=phase)
+        public_basis = {key: value for key, value in self.header['sealed_basis'].items() if key != 'title'}
+        header = dict(self.header, phase=phase, sealed_basis=public_basis)
         if role == 'checker':
             header['reviewer_basis'] = 'FRESH_AGENT'
         packet = build_packet.build(role, header, include_charter=True, include_stateful_review=True)
-        self.packets[phase] = digest(packet + instruction)
+        instructions = packet + '\n' + instruction
+        self.packets[phase] = digest(instructions)
         request = {
-            'protocol': PROTOCOL, 'phase': phase, 'instructions': packet + '\n' + instruction,
+            'protocol': PROTOCOL, 'phase': phase, 'instructions': instructions,
             'evidence': self.evidence, **material,
         }
         return ask(self.command, request, allowance, self.environment)
