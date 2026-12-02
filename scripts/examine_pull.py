@@ -32,7 +32,8 @@ def header_for(args, evidence, adapter):
         'round': 1, 'prior_case': 'NONE', 'round_budget': 2,
         'requested_decision': 'Is the proposed change ready within the sealed examination?',
         'sealed_basis': {
-            'head': args.head, 'base': evidence['base'], 'title': evidence['title'],
+            'head': args.head, 'base': evidence['base'], 'merge_base': evidence['merge_base'],
+            'title': evidence['title'],
             'body_sha256': digest(evidence['body']),
             'snapshot_sha256': build_case.identity(evidence),
             'instructions_sha': args.instructions_sha,

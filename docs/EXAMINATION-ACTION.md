@@ -63,7 +63,7 @@ Focused and standard examinations add Watson, Moriarty, and Watson’s recall.
 The checker has a fresh context with the original evidence and the proposed
 case. Watson's recall supplies his first report to a new context. Every phase
 retains its packet digest, and the case records the workflow’s instruction
-commit, the source snapshot digest, the head, base and title, and the
+commit, the source snapshot digest, the head, base, comparison merge base and title, and the
 description’s SHA-256.
 
 The examination reads at most 40 changed files and 64 KiB of sealed evidence.

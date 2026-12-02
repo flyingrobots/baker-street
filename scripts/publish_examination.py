@@ -30,6 +30,7 @@ def manuscript(record, repository, number, round_, names):
     lines = [
         f"Decision: `{record['decision']}`.",
         f"Examined head `{basis['head']}` and base `{basis['base']}`.",
+        f"Comparison merge base: `{basis['merge_base'] or 'unavailable'}`.",
         'The decision checker read the sealed patches and testimony in a fresh context.',
         literal(notes['scope']),
         literal(notes['verdict_reason']),
@@ -103,6 +104,7 @@ def publish(args, fetch=capture, file_papers=file_report.main):
     fresh = fetch(args.repo, args.pr, args.head)
     basis = record['header']['sealed_basis']
     if (fresh['head'] != basis['head'] or fresh['base'] != basis['base']
+            or fresh['merge_base'] != basis['merge_base']
             or fresh['title'] != basis['title'] or digest(fresh['body']) != basis['body_sha256']):
         raise ExaminationError('The pull request particulars have changed since the examination.')
     if not args.publish and not args.preview:

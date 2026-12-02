@@ -26,7 +26,11 @@ class ExaminationBoundaryTests(ExaminationFixture, unittest.TestCase):
             'head': {'sha': HEAD, 'repo': {'full_name': 'contributor/project'}},
             'base': {'sha': 'b' * 40}, 'changed_files': 0,
         }
-        comparison = {'base_commit': {'sha': 'b' * 40}, 'files': []}
+        comparison = {
+            'base_commit': {'sha': 'b' * 40},
+            'merge_base_commit': {'sha': 'd' * 40},
+            'files': [],
+        }
         with self.assertRaisesRegex(ExaminationError, 'changed during collection'):
             answers = iter([metadata, comparison, dict(metadata, body='Revised')])
             capture('example/project', 9, HEAD, lambda _route: next(answers))
@@ -37,7 +41,9 @@ class ExaminationBoundaryTests(ExaminationFixture, unittest.TestCase):
             routes.append(route)
             return next(answers)
 
-        self.assertTrue(capture('example/project', 9, HEAD, fetch)['fork'])
+        snapshot = capture('example/project', 9, HEAD, fetch)
+        self.assertTrue(snapshot['fork'])
+        self.assertEqual(snapshot['merge_base'], 'd' * 40)
         immutable_range = 'b' * 40 + '...' + HEAD
         self.assertIn('/compare/' + immutable_range, routes[1])
 

@@ -21,7 +21,7 @@ class ExaminationFixture:
         self.root = Path(self.scratch.name)
         self.snapshot = self.root / 'snapshot.json'
         self.snapshot.write_text(json.dumps({
-            'repository': 'example/project', 'number': 9, 'head': HEAD, 'base': BASE,
+            'repository': 'example/project', 'number': 9, 'head': HEAD, 'base': BASE, 'merge_base': 'd' * 40,
             'title': 'Guard the counter', 'body': 'Review the changed branch.',
             'files': [{'filename': 'counter.py', 'status': 'modified', 'patch': '@@ -1 +1 @@\n-old\n+new'}],
         }))
@@ -83,6 +83,7 @@ class AutomatedExaminationTests(ExaminationFixture, unittest.TestCase):
         record = json.loads((destination / 'case.json').read_text())
         self.assertEqual(record['decision'], 'READY')
         self.assertEqual(len(record['coverage_matrix']), 5)
+        self.assertEqual(record['header']['sealed_basis']['merge_base'], 'd' * 40)
         self.assertIn('publication', calls[-1]['proposed_case']['notes'])
         self.assertIn('publication', record['notes']['decision_checks'])
         for call in calls:

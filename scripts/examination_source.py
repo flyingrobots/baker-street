@@ -92,6 +92,7 @@ def capture(repository, number, head, fetch=api):
         if not REF.fullmatch(before['base']) or type(before['changed_files']) is not int:
             raise ExaminationError('GitHub did not return an admissible base or file count.')
         files = []
+        merge_base = None
         limit = ''
         if before['changed_files'] > MAX_FILES:
             limit = 'The change exceeds the file allowance.'
@@ -100,6 +101,10 @@ def capture(repository, number, head, fetch=api):
                 comparison = fetch(f'/repos/{repository}/compare/{before["base"]}...{head}?per_page=1&page=1')
                 if comparison['base_commit']['sha'] != before['base']:
                     raise ExaminationError('GitHub returned a comparison against another base.')
+                origin = comparison['merge_base_commit']['sha']
+                if not isinstance(origin, str) or not REF.fullmatch(origin):
+                    raise ExaminationError('GitHub did not provide the exact diff merge base.')
+                merge_base = origin
                 incoming = comparison['files']
             except ExaminationError:
                 limit = 'GitHub did not provide the changed-file evidence within the allowance.'
@@ -113,7 +118,8 @@ def capture(repository, number, head, fetch=api):
         raise ExaminationError('The GitHub evidence has unexpected particulars.') from error
     if before != after:
         raise ExaminationError('The pull request particulars changed during collection.')
-    snapshot = dict(before, repository=repository, number=number, files=files, limitation=limit)
+    snapshot = dict(before, repository=repository, number=number, files=files,
+                    merge_base=merge_base, limitation=limit)
     if len(json.dumps(snapshot, ensure_ascii=True).encode()) >= MAX_BYTES:
         snapshot.update(files=[], limitation='The changed-file evidence exceeds the sealed byte allowance.')
     if len(json.dumps(snapshot, ensure_ascii=True).encode()) >= MAX_BYTES:
@@ -123,7 +129,7 @@ def capture(repository, number, head, fetch=api):
 
 def admit(snapshot, head):
     if not isinstance(snapshot, dict) or not {'repository', 'number', 'head', 'base',
-                                            'title', 'body', 'files'} <= set(snapshot):
+                                            'merge_base', 'title', 'body', 'files'} <= set(snapshot):
         raise ExaminationError('The snapshot is missing required particulars.')
     check_target(snapshot['repository'], snapshot['number'], head)
     if snapshot['head'] != head:
@@ -134,6 +140,12 @@ def admit(snapshot, head):
             or type(snapshot.get('fork', False)) is not bool
             or not isinstance(snapshot.get('limitation', ''), str)):
         raise ExaminationError('The snapshot has invalid text or fork particulars.')
+    merge_base = snapshot['merge_base']
+    if merge_base is None:
+        if not snapshot.get('limitation') or snapshot['files']:
+            raise ExaminationError('A comparison without a merge base is incomplete.')
+    elif not isinstance(merge_base, str) or not REF.fullmatch(merge_base):
+        raise ExaminationError('The comparison has no full merge-base identification.')
     files = snapshot['files']
     if not isinstance(files, list) or len(files) > MAX_FILES:
         raise ExaminationError('The snapshot exceeds its file allowance.')
