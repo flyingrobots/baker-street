@@ -20,10 +20,6 @@ on:
         description: Authorise a public case and formal review
         type: boolean
         default: false
-      round:
-        description: Public case round
-        type: number
-        default: 1
   workflow_call:
     inputs:
       pr:
@@ -38,9 +34,6 @@ on:
       publish:
         type: boolean
         default: false
-      round:
-        type: number
-        default: 1
       adapter_repository:
         description: Optional trusted public adapter repository
         type: string
@@ -170,7 +163,6 @@ jobs:
           TARGET_REPO: ${{ github.repository }}
           TARGET_PR: ${{ inputs.pr }}
           TARGET_HEAD: ${{ inputs.head }}
-          CASE_ROUND: ${{ inputs.round }}
           INSTRUCTIONS_SHA: ${{ job.workflow_sha }}
           GH_PROMPT_DISABLED: '1'
           GIT_TERMINAL_PROMPT: '0'
@@ -183,4 +175,4 @@ jobs:
           gh auth setup-git --hostname github.com
           python -m scripts.publish_examination --source "$RUNNER_TEMP/baker-street-case" \
             --repo "$TARGET_REPO" --pr "$TARGET_PR" --head "$TARGET_HEAD" \
-            --round "$CASE_ROUND" --instructions-sha "$INSTRUCTIONS_SHA" --publish
+            --instructions-sha "$INSTRUCTIONS_SHA" --publish

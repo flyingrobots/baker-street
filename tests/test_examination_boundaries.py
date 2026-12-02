@@ -175,6 +175,11 @@ time.sleep(60)
             publish(args, fetch, file_papers)
         self.assertEqual(requests, [])
         current['body'] = json.loads(self.snapshot.read_text())['body']
+        args.round = 2
+        with self.assertRaisesRegex(ExaminationError, 'first public case'):
+            publish(args, fetch, file_papers)
+        self.assertEqual(requests, [])
+        args.round = 1
 
         def check_filing(command):
             formal = json.loads(Path(command[command.index('--formal-review') + 1]).read_text())

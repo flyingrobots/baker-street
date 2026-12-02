@@ -26,6 +26,8 @@ def header_for(args, evidence, adapter):
     return {
         'case_id': f"{evidence['repository']}#{evidence['number']}@{args.head[:12]}",
         'target': f"https://github.com/{evidence['repository']}/pull/{evidence['number']}",
+        'review_series': f"{evidence['repository']}#{evidence['number']}",
+        'round': 1, 'prior_case': 'NONE', 'round_budget': 2,
         'requested_decision': 'Is the proposed change ready within the sealed examination?',
         'sealed_basis': {
             'head': args.head, 'base': evidence['base'], 'title': evidence['title'],

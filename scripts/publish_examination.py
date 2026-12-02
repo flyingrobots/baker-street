@@ -67,6 +67,7 @@ def admitted(directory, repository, number, head, instructions):
     if (header.get('target') != f'https://github.com/{repository}/pull/{number}'
             or basis.get('head') != head or basis.get('instructions_sha') != instructions
             or header.get('reviewer_basis') != 'FRESH_AGENT'
+            or header.get('round') != 1 or header.get('prior_case') != 'NONE'
             or notes.get('phase_receipts') != list(expected) or not notes.get('checker')
             or record['decision'] not in ('READY', 'CHANGES_REQUIRED', 'INVESTIGATION_REQUIRED', 'BLOCKED')):
         raise ExaminationError('The artifact does not contain the commissioned checked examination.')
@@ -96,8 +97,8 @@ def safe_text(path, bound):
 
 def publish(args, fetch=capture, file_papers=file_report.main):
     check_target(args.repo, args.pr, args.head)
-    if type(args.round) is not int or args.round < 1:
-        raise ExaminationError('Supply a positive case round.')
+    if type(args.round) is not int or args.round != 1:
+        raise ExaminationError('This workflow files the first public case only.')
     record, expected = admitted(args.source, args.repo, args.pr, args.head, args.instructions_sha)
     fresh = fetch(args.repo, args.pr, args.head)
     basis = record['header']['sealed_basis']
@@ -126,10 +127,7 @@ def publish(args, fetch=capture, file_papers=file_report.main):
         prose = directory / 'prose.json'
         json_file(prose, {
             'title': literal(publication['title']), 'opening': literal(publication['opening']),
-            'closing': literal(publication['closing']), 'update': (
-                'I opened the amended folio and entered a fresh examination in our register.'
-                if args.round > 1 else None
-            ),
+            'closing': literal(publication['closing']), 'update': None,
             'verdict': record['decision'],
         })
         formal = directory / 'formal.json'

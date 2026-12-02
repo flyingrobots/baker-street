@@ -90,10 +90,11 @@ Set `publish` true to authorise publication by the separate filing job. Supply
 `BAKER_STREET_PUBLICATION_TOKEN` to that job with a filing account token scoped
 to the target repository. It requires Contents read and write, Pull Requests
 read and write, and access to read the filing account through `GET /user`.
-Use the same filing account for later rounds. Increment `round` when filing
-an amended examination. The filing instrument checks the live head, base,
+The Action files the first public case. Continue a published case through the
+[review-series procedure](../SKILL.md#accept-the-requests-instructions) with its
+previous case and filing account. The filing instrument checks the live head, base,
 title and description before writing, redacts the public material, places the
-testimony in the repository’s evidence branch, and updates the public case
+testimony in the repository’s evidence branch, and files the public case
 and formal review. A repository rule can still refuse the branch or review.
 
 The examination key is confined to the inquiry step. The filing account token
