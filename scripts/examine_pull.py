@@ -10,7 +10,7 @@ import sys
 import time
 
 from . import build_case, build_packet, examination_decision, ledger
-from .examination_process import ExaminationError, ask
+from .examination_process import ExaminationError, ask, defer_interrupts
 from .examination_source import REF, admit, digest, limitation, read_bounded, verify_current
 
 DECISIONS = {'READY', 'CHANGES_REQUIRED', 'INVESTIGATION_REQUIRED', 'BLOCKED'}
@@ -216,16 +216,23 @@ class Case:
                 or any(row['result'] != 'HOLDS' for row in observed.values())):
             raise ExaminationError('The decision checker did not warrant the proposed case.')
         self.record['notes']['checker'] = 'The fresh checker returned the recorded decision.'
+        self.record['notes']['checked_decision'] = reply['decision']
 
     def finish(self, reason=None):
         if reason:
             self.record['decision'] = 'INVESTIGATION_REQUIRED'
             self.record['notes']['verdict_reason'] = reason
             self.record['notes'].setdefault('investigations_needed', []).append(reason)
-        json_file(self.out / 'case.json', self.record)
-        build_case.write_case(self.record, self.out / 'papers')
-        if self.record['notes'].get('checker'):
-            self.record_ledger()
+        with defer_interrupts() as arm:
+            json_file(self.out / 'case.json', self.record)
+            build_case.write_case(self.record, self.out / 'papers')
+            if self.record['notes'].get('checker'):
+                self.record_ledger()
+            try:
+                arm()
+            except KeyboardInterrupt:
+                return 130
+        return 0
 
     def record_ledger(self):
         stamp = datetime.now(timezone.utc).isoformat()
@@ -312,6 +319,7 @@ def main():
         except KeyboardInterrupt:
             case.record['notes']['freshness'] = 'Historical or unconfirmed. Final readback was cancelled.'
             case.record['notes']['checked_before_cancellation'] = case.record['decision']
+            case.record['notes']['checker'] = 'The fresh check preceded cancellation of final readback.'
             case.finish('The examination was cancelled before its currentness was confirmed.')
             return 130
         except ExaminationError:
@@ -319,8 +327,7 @@ def main():
             case.finish()
             return 2
         case.record['notes']['freshness'] = 'GitHub confirmed the same head, base, title and body after the check.'
-    case.finish()
-    return 0
+    return case.finish()
 
 
 if __name__ == '__main__':

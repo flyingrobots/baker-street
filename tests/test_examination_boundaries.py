@@ -84,6 +84,38 @@ class ExaminationBoundaryTests(ExaminationFixture, unittest.TestCase):
         self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
         self.assertIn('cancelled', record['notes']['freshness'])
         self.assertTrue((destination / 'testimony/checker.md').is_file())
+        from scripts.examination_process import ExaminationError
+        from scripts.publish_examination import admitted
+        with self.assertRaisesRegex(ExaminationError, 'commissioned checked examination'):
+            admitted(destination, 'example/project', 9, HEAD, 'local-packets-by-digest')
+
+    def test_cancellation_during_filing_of_local_papers_retains_complete_papers(self):
+        from scripts import examine_pull
+
+        destination = self.root / 'paper-close'
+        command = [
+            'examine_pull', '--snapshot', str(self.snapshot), '--out', str(destination),
+            '--head', HEAD, '--tier', 'triage', '--adapter', sys.executable,
+            '--adapter-arg', str(self.adapter), '--adapter-arg', str(self.transcript),
+        ]
+        write = examine_pull.build_case.write_case
+
+        def interrupt_during_write(record, directory):
+            if directory.name == 'papers':
+                os.kill(os.getpid(), signal.SIGTERM)
+            return write(record, directory)
+
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        with patch.object(sys, 'argv', command), patch.object(
+            examine_pull.build_case, 'write_case', side_effect=interrupt_during_write,
+        ):
+            try:
+                result = examine_pull.main()
+            except KeyboardInterrupt:
+                self.fail('The interruption escaped while the local papers were being filed.')
+        self.assertEqual(result, 130)
+        self.assertTrue((destination / 'papers/manifest.json').is_file())
+        self.assertTrue((destination / 'findings.jsonl').is_file())
 
     def test_capture_rejects_a_description_edited_during_collection(self):
         from scripts.examination_process import ExaminationError

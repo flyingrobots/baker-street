@@ -92,8 +92,8 @@ def exchange(process, payload, deadline):
 
 
 @contextmanager
-def defer_startup_interrupts():
-    """Wait to raise an interrupt until the spawned process has an owner."""
+def defer_interrupts():
+    """Defer an interrupt until the caller has secured custody."""
     interrupted = False
     handlers = {}
 
@@ -126,7 +126,7 @@ def ask(command, request, deadline, environment):
     if time.monotonic() >= deadline:
         raise ExaminationError('The examination exceeded its time allowance.')
     try:
-        with defer_startup_interrupts() as arm:
+        with defer_interrupts() as arm:
             with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, start_new_session=True,
                                   env=environment) as process:
