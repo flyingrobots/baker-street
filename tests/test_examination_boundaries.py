@@ -176,6 +176,11 @@ time.sleep(60)
             with self.assertRaises(ExaminationError):
                 verify_current(snapshot, lambda _route: corrected)
 
+    def test_ledger_guide_distinguishes_checked_and_unresolved_cases(self):
+        guide = ' '.join((ROOT / 'docs/EXAMINATION-ACTION.md').read_text().split())
+        self.assertIn('When the decision check completes successfully, the artifact includes', guide)
+        self.assertIn('Keep the unresolved case when the run produces no register.', guide)
+
     def test_sealed_case_retains_nonpublic_ledger_rows_without_finding_text(self):
         from scripts.ledger import validate
 
