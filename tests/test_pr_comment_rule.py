@@ -35,6 +35,11 @@ class PullRequestCommentRuleTests(unittest.TestCase):
         self.assertIn('When an investigator comment is separately authorised', self.section)
         self.assertIn('Rewrite the TL;DR on every edit', self.section)
 
+    def test_case_examination_and_formal_submission_are_distinguished(self):
+        guide = words('references/public-case-post.md')
+        self.assertIn('It reads GitHub and inspects the archive in temporary Git storage', guide)
+        self.assertIn('The GitHub review state records its formal submission', guide)
+
     def test_changelog_table_closes_every_comment(self):
         self.assertIn('ends with a **Changelog** section', self.section)
         self.assertIn('| Timestamp | HEAD SHA | What changed? | Who did it? | Why? |', self.section)

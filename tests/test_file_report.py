@@ -374,6 +374,22 @@ class FilerEndToEndTests(unittest.TestCase):
         [latest] = json.loads(self.store.read_text())['reviews']
         self.assertEqual(latest['state'], 'CHANGES_REQUESTED')
 
+    def test_same_round_hand_edit_cannot_change_the_case_under_a_retried_approval(self):
+        args = self.formal_review(verdict='READY')
+        self.env['FAKE_GH_REJECT_REVIEW'] = '1'
+        self.assertEqual(self.run_filer(*args).returncode, 2)
+        self.env.pop('FAKE_GH_REJECT_REVIEW')
+        state = json.loads(self.store.read_text())
+        [comment] = state['comments']
+        original = comment['body']
+        comment['body'] = original.replace('Review 1 — READY.', 'Review 1 — CHANGES_REQUIRED.')
+        self.assertNotEqual(comment['body'], original, 'The fake receipt must contain the changed verdict')
+        self.store.write_text(json.dumps(state))
+        result = self.run_filer(*args)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('verdict or head', result.stderr)
+        self.assertEqual(json.loads(self.store.read_text()).get('reviews', []), [])
+
     def test_dry_run_refuses_a_conflicting_formal_review_receipt(self):
         args = self.formal_review()
         self.assertEqual(self.run_filer(*args).returncode, 0)

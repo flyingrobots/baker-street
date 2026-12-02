@@ -317,6 +317,11 @@ def check_case_round(args, body):
     entries = formal_review_case_rounds(body)
     if not entries or entries[-1][0] != args.round:
         raise RuntimeError('The formal review was superseded by a later case examination.')
+    verdict = args.case_prose.verdict
+    current_section = body.partition(case_comment.UPDATES_END)[2].lstrip('\n')
+    if (entries[-1][1:3] != (verdict, args.head[:8])
+            or not current_section.startswith(f'## Verdict · `{verdict}`\n')):
+        raise RuntimeError('The current case verdict or head no longer matches this formal review.')
 
 
 def formal_review_case_rounds(body):
