@@ -38,6 +38,20 @@ FAKE_GH = textwrap.dedent('''\
     elif method == 'GET' and ('/git/ref/heads/' in path or '/compare/' in path):
         snapshot = json.loads(os.environ['FAKE_GH_REPAIR'])
         print(json.dumps(snapshot['comparison'] if '/compare/' in path else snapshot['ref']))
+    elif '/pulls/' in path and '/reviews' in path:
+        reviews = data.setdefault('reviews', [])
+        if method == 'GET':
+            print(json.dumps(reviews))
+        elif method == 'POST':
+            states = {'REQUEST_CHANGES': 'CHANGES_REQUESTED', 'APPROVE': 'APPROVED', 'COMMENT': 'COMMENTED'}
+            c = {**inp, 'id': len(reviews)+1, 'user': {'login': login}, 'state': states[inp['event']],
+                 'html_url': 'https://example.test/reviews/%d' % (len(reviews)+1)}
+            reviews.append(c)
+            print(json.dumps(c))
+        else:
+            sys.exit('unexpected review method')
+    elif method == 'GET' and '/files?' in path:
+        print(json.dumps([{'filename': 'app.txt', 'patch': '@@ -1 +1 @@\\n-old\\n+new'}]))
     elif method == 'GET' and '/pulls/' in path:
         snapshot = json.loads(os.environ['FAKE_GH_PULL'])
         print(json.dumps(snapshot['commits'] if '/commits?' in path else snapshot['pull']))
@@ -249,6 +263,38 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn('# Moriarty', current['body'])
         self.assertIn('This review accepts the examined change.', current['body'])
         self.assertEqual(len(file_report.parse_changelog(current['body'])), 2)
+
+    def formal_review(self, line=1, verdict='CHANGES_REQUIRED'):
+        args = self.case_post(verdict)
+        review = self.report.with_name('formal.json')
+        review.write_text(json.dumps({'summary': 'Please amend the notice.',
+                                      'comments': [{'path': 'app.txt', 'line': line, 'body': 'Correct the notice.'}]}))
+        return (*args, '--formal-review', str(review))
+
+    def test_formal_review_and_inline_findings_file_once(self):
+        args = self.formal_review()
+        preview = self.run_filer(*args, '--dry-run')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('REQUEST_CHANGES', preview.stdout)
+        self.assertEqual(self.comments(), [])
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        for _ in range(2):
+            result = self.run_filer(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        [review] = json.loads(self.store.read_text())['reviews']
+        [case] = self.comments()
+        self.assertEqual((review['state'], review['commit_id']), ('CHANGES_REQUESTED', HEAD))
+        self.assertEqual(review['comments'], [{'path': 'app.txt', 'line': 1, 'side': 'RIGHT', 'body': 'Correct the notice.'}])
+        self.assertIn(case['html_url'], review['body'])
+
+    def test_formal_review_refuses_an_unanchored_finding_before_writing(self):
+        self.assert_refused_before_writing(self.run_filer(*self.formal_review(line=2)), 'changed line')
+
+    def test_investigator_paper_can_be_archived_without_a_comment(self):
+        result = self.run_filer('--archive-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('round-1/moriarty.md', self.branch_files())
+        self.assertEqual(self.comments(), [])
 
     def offer_repair(self, expected_tip='b' * 40):
         args = self.case_post()
