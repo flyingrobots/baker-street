@@ -97,7 +97,7 @@ repository, where it writes the evidence branch `baker-street/pr-<N>`. That
 branch is as visible as the repository. Its commits carry the Git identity
 configured where the filer runs, so `user.name` and `user.email` must be set,
 and that identity is published with the branch. Without push access, the skill
-directs the reviewer to post the same comments by hand.
+directs the reviewer to file the case comment and formal review by hand.
 
 ## Download a pinned skill package
 

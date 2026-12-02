@@ -328,7 +328,7 @@ python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --archi
   --who "Claude (Opus 5.5)" --why "Round 2 review" --trailer "Agent-Tool: Claude Code"
 ```
 
-Each investigator’s comment opens with a **TL;DR**: a few lines giving the current verdict,
+When an investigator comment is separately authorised, it opens with a **TL;DR**: a few lines giving the current verdict,
 open findings and what is needed next. Rewrite the TL;DR on every edit so it
 always describes the latest state.
 

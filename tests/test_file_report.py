@@ -50,6 +50,8 @@ FAKE_GH = textwrap.dedent('''\
         elif method == 'GET':
             print(json.dumps(reviews))
         elif method == 'POST':
+            if os.environ.get('FAKE_GH_REJECT_REVIEW'):
+                sys.exit('the review was refused before submission')
             states = {'REQUEST_CHANGES': 'CHANGES_REQUESTED', 'APPROVE': 'APPROVED', 'COMMENT': 'COMMENTED'}
             c = {**inp, 'id': len(reviews)+1, 'user': {'login': login}, 'state': states[inp['event']],
                  'html_url': 'https://example.test/reviews/%d' % (len(reviews)+1)}
@@ -347,6 +349,30 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         [comment] = self.comments()
         self.assertEqual(len(file_report.parse_changelog(comment['body'])), 3)
+
+    def test_a_superseded_filing_cannot_submit_its_missing_approval(self):
+        original = tuple(self.formal_review(verdict='READY'))
+        prose_path = Path(original[original.index('--case-post')+1])
+        review_path = Path(original[-1])
+        original_prose = prose_path.with_name('round-one-prose.json')
+        original_review = review_path.with_name('round-one-formal.json')
+        original_prose.write_bytes(prose_path.read_bytes())
+        original_review.write_bytes(review_path.read_bytes())
+        original = tuple(str(original_prose) if word == str(prose_path)
+                         else str(original_review) if word == str(review_path) else word for word in original)
+        self.env['FAKE_GH_REJECT_REVIEW'] = '1'
+        self.assertEqual(self.run_filer(*original).returncode, 2)
+        self.env.pop('FAKE_GH_REJECT_REVIEW')
+        updated = self.formal_review()
+        prose = json.loads(prose_path.read_text())
+        prose['update'] = 'The visitor brought a further paper.'
+        prose_path.write_text(json.dumps(prose))
+        self.assertEqual(self.run_filer(*updated, round_=2).returncode, 0)
+        result = self.run_filer(*original)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('superseded', result.stderr)
+        [latest] = json.loads(self.store.read_text())['reviews']
+        self.assertEqual(latest['state'], 'CHANGES_REQUESTED')
 
     def test_dry_run_refuses_a_conflicting_formal_review_receipt(self):
         args = self.formal_review()

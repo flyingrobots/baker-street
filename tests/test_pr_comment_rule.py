@@ -32,6 +32,7 @@ class PullRequestCommentRuleTests(unittest.TestCase):
 
     def test_summary_heads_every_comment_and_tracks_the_latest_state(self):
         self.assertIn('opens with a **TL;DR**', self.section)
+        self.assertIn('When an investigator comment is separately authorised', self.section)
         self.assertIn('Rewrite the TL;DR on every edit', self.section)
 
     def test_changelog_table_closes_every_comment(self):
@@ -131,6 +132,7 @@ class PullRequestPostingRecheckTests(unittest.TestCase):
         install = words('docs/INSTALL.md')
         self.assertIn('`user.name` and `user.email`', install)
         self.assertIn('that identity is published with the branch', install)
+        self.assertIn('file the case comment and formal review by hand', install)
 
     def test_the_refusal_list_names_special_files_and_a_lost_changelog(self):
         self.assertIn('a file that is not a regular file (a FIFO, socket or device)', self.section)

@@ -313,6 +313,29 @@ def existing_formal_review(args, case_url):
     return formal_review.matching_review(pull_pages(route + '?per_page=100'), actor, marker, payload, state)
 
 
+def check_case_round(args, body):
+    entries = formal_review_case_rounds(body)
+    if not entries or entries[-1][0] != args.round:
+        raise RuntimeError('The formal review was superseded by a later case examination.')
+
+
+def formal_review_case_rounds(body):
+    try:
+        return case_comment.review_entries(parse_changelog(body))
+    except ValueError as error:
+        raise RuntimeError('The case comment has an invalid examination history.') from error
+
+
+def check_published_case_round(args, actor, case_url):
+    endpoint = f'repos/{args.repo}/issues/{args.pr}/comments'
+    cases = [entry for entry in pull_pages(endpoint) if entry.get('html_url') == case_url
+             and entry.get('user', {}).get('login') == actor
+             and marker('report', args.pr) in (entry.get('body') or '')]
+    if len(cases) != 1:
+        raise RuntimeError('The current case comment could not be confirmed before submitting the formal review.')
+    check_case_round(args, cases[0]['body'])
+
+
 def submit_formal_review(args, case_url):
     check_formal_basis(args)
     route = f'repos/{args.repo}/pulls/{args.pr}/reviews'
@@ -321,6 +344,7 @@ def submit_formal_review(args, case_url):
     _, state = formal_review.EVENTS[args.case_prose.verdict]
     review = existing_formal_review(args, case_url)
     if review is None:
+        check_published_case_round(args, actor, case_url)
         check_formal_basis(args)
         with tempfile.NamedTemporaryFile('w', suffix='.json') as stream:
             json.dump(payload, stream)
@@ -845,6 +869,8 @@ def main(argv=None):
         try:
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
+            if args.formal_review:
+                check_case_round(args, body)
             formal_receipt = existing_formal_review(args, existing['html_url']) if args.formal_review and existing else None
         except (KeyError, TypeError, RuntimeError, ValueError) as e:
             say('file_report: cannot preview the comment: %s' % masked(e), file=sys.stderr)
@@ -864,6 +890,7 @@ def main(argv=None):
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
         if args.formal_review:
+            check_case_round(args, body)
             check_formal_basis(args)
             if existing:
                 existing_formal_review(args, existing['html_url'])
