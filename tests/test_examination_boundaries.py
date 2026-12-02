@@ -128,9 +128,16 @@ time.sleep(60)
         self.assertEqual(json.loads(wire['input'])['evidence'], request['evidence'])
         self.assertNotIn('synthetic-key', json.dumps(wire))
 
+    def test_publication_selects_the_artifact_returned_by_the_examine_job(self):
+        workflow = (ROOT / '.github/workflows/examination.yml').read_text()
+        examination, _, publication = workflow.partition('\n  publish:\n')
+        self.assertIn('steps.retain.outputs.artifact-id', examination)
+        self.assertIn('needs.examine.outputs.artifact-id', publication)
+        self.assertNotIn('github.run_attempt', publication)
+
     def test_publication_workflow_can_author_a_commit_on_a_clean_runner(self):
         workflow = (ROOT / '.github/workflows/examination.yml').read_text()
-        publication = workflow.partition('  publish:\n')[2]
+        publication = workflow.partition('\n  publish:\n')[2]
         identity = dict(re.findall(
             r'^          (GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)): (.+)$',
             publication, re.MULTILINE,

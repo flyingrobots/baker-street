@@ -66,6 +66,8 @@ jobs:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.retain.outputs.artifact-id }}
     permissions:
       contents: read
       pull-requests: read
@@ -131,6 +133,7 @@ jobs:
             --head "$TARGET_HEAD" --instructions-sha "$INSTRUCTIONS_SHA" --tier "$TIER" \
             --out "$RUNNER_TEMP/baker-street-case" "${arguments[@]}"
       - name: Retain the examination papers
+        id: retain
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -140,7 +143,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: inputs.publish && needs.examine.result == 'success'
+    if: inputs.publish && needs.examine.result == 'success' && needs.examine.outputs.artifact-id != ''
     needs: examine
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -158,7 +161,7 @@ jobs:
           python-version: '3.13'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: baker-street-case-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.pr }}
+          artifact-ids: ${{ needs.examine.outputs.artifact-id }}
           path: ${{ runner.temp }}/baker-street-case
       - name: File the checked case against its current particulars
         working-directory: agency
