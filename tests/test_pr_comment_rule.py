@@ -18,9 +18,9 @@ class PullRequestCommentRuleTests(unittest.TestCase):
         self.assertIn('[Report filer](scripts/file_report.py)', words('SKILL.md'))
 
     def test_one_report_comment_and_one_comment_per_testifying_role(self):
-        self.assertIn('one top-level report comment', self.section)
-        self.assertIn('one comment for each of Holmes, Watson and Moriarty that has testified', self.section)
-        self.assertIn('edited in place and never posted twice', self.section)
+        self.assertIn('one top-level case comment', self.section)
+        self.assertIn('one formal review per examination', self.section)
+        self.assertIn('Archive the investigators’ papers and link them from the case', self.section)
 
     def test_reports_and_evidence_live_on_an_orphan_evidence_branch(self):
         self.assertIn('`baker-street/pr-<N>`', self.section)
@@ -40,7 +40,7 @@ class PullRequestCommentRuleTests(unittest.TestCase):
         charter = words('references/charter.md')
         self.assertIn('push the evidence branch `baker-street/pr-<N>`', charter)
         self.assertIn('never another branch and never a force push', charter)
-        self.assertIn("Give each testifying role its own comment", charter)
+        self.assertIn("a formal review with any checked inline findings", charter)
 
     def test_public_report_form_points_to_the_filer(self):
         records = words('references/records.md')
@@ -71,9 +71,9 @@ class PullRequestPostingRepairTests(unittest.TestCase):
         public_form = words('references/public-case-post.md')
         self.assertIn('keep each prior verdict and changelog row', public_form)
         self.assertIn('a review entry from every changelog row', public_form)
-        self.assertIn("links each round's report, checker, blind-pass and case reports", self.section)
+        self.assertIn("the investigators’ papers before its `report`", self.section)
         records = words('references/records.md')
-        self.assertIn('links every round\'s checker, blind-pass and case reports', records)
+        self.assertIn('links every round\'s investigator papers and checks', records)
 
     def test_archive_roles_are_named_as_the_filer_accepts_them(self):
         self.assertIn('`checker`, `blind_pass` and `case`', self.section)
@@ -108,15 +108,15 @@ class PullRequestPostingRecheckTests(unittest.TestCase):
 
     def test_the_charter_authorizes_the_hand_route(self):
         charter = words('references/charter.md')
-        self.assertIn('or, without push access, the same comments posted by hand', charter)
+        self.assertIn('or, without push access, the case and formal review filed by hand', charter)
 
     def test_the_manual_route_keeps_one_comment_per_role_within_the_limit(self):
-        self.assertIn('post the same comments by hand: one report comment and one comment for each testifying role', self.section)
-        self.assertIn('Shorten a report that will not fit, keep the whole in the case store, and name it as withheld', self.section)
+        self.assertIn('File the case and formal review by hand if authorised', self.section)
+        self.assertIn('Retain the full report in the case store', self.section)
         self.assertNotIn('post the report comment by hand with the reports in separate `<details>` sections', self.section)
 
     def test_filing_order_and_the_papers_for_report_and_case(self):
-        self.assertIn('File the round\'s `checker`, `blind_pass` and `case` reports before its `report`', self.section)
+        self.assertIn('File the round\'s `checker`, `blind_pass` and `case` reports and the investigators’ papers before its `report`', self.section)
         self.assertIn('the current findings and repairs under `--role report --case-post`', self.section)
         self.assertIn('the full case file under `--role case`', self.section)
 

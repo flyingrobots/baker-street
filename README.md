@@ -152,7 +152,7 @@ to every produced report and the final account, including collapsed sections.
 > these comforts it was in fact given.
 
 Start with [installation instructions](docs/INSTALL.md), the
-[v3.3.1 skill package](https://github.com/flyingrobots/baker-street/releases/tag/v3.3.1),
+[v3.3.1 skill package](https://github.com/flyingrobots/baker-street/releases/tag/v3.4.0),
 and the [minimal worked example](examples/triage/README.md).
 
 This repository includes the complete skill and its development companion.
@@ -371,10 +371,8 @@ repository or an express request for its voice. The general review skill retains
 its plain-voice provision; its installation ZIP does not include the writing guide.
 
 Moriarty’s brief gives his conditional challenge a distinct manner. When a case
-is posted to a GitHub pull request, the review keeps one report comment, which
-carries the decision of every round, and one comment for each investigator who
-has testified. Each is amended in place and closes with a `Changelog`. The
-[public case post](references/public-case-post.md) keeps its original opening,
+is posted to a GitHub pull request, the review keeps one case comment and files
+one formal review per examination. The [public case post](references/public-case-post.md) keeps its original opening,
 shows the commit and review timeline, and names the current repairs. Every report and the investigators’ evidence are
 filed on the pull request’s evidence branch, `baker-street/pr-<N>`, an orphan
 branch that is never merged, by `scripts/file_report.py`. The branch is as

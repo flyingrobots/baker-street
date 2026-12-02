@@ -40,13 +40,21 @@ FAKE_GH = textwrap.dedent('''\
         print(json.dumps(snapshot['comparison'] if '/compare/' in path else snapshot['ref']))
     elif '/pulls/' in path and '/reviews' in path:
         reviews = data.setdefault('reviews', [])
-        if method == 'GET':
+        if method == 'GET' and '/comments?' in path:
+            rid = int(path.split('/reviews/', 1)[1].split('/', 1)[0])
+            prior = next(review for review in reviews if review['id'] == rid)
+            print(json.dumps([{**comment, 'original_commit_id': prior['commit_id']}
+                              for comment in prior['comments']]))
+        elif method == 'GET':
             print(json.dumps(reviews))
         elif method == 'POST':
             states = {'REQUEST_CHANGES': 'CHANGES_REQUESTED', 'APPROVE': 'APPROVED', 'COMMENT': 'COMMENTED'}
             c = {**inp, 'id': len(reviews)+1, 'user': {'login': login}, 'state': states[inp['event']],
                  'html_url': 'https://example.test/reviews/%d' % (len(reviews)+1)}
             reviews.append(c)
+            if os.environ.get('FAKE_GH_LOSE_REVIEW_ACK'):
+                json.dump(data, open(store, 'w'))
+                sys.exit('the review response was lost')
             print(json.dumps(c))
         else:
             sys.exit('unexpected review method')
@@ -217,7 +225,8 @@ class FilerEndToEndTests(unittest.TestCase):
     def case_post(self, verdict='CHANGES_REQUIRED', head=HEAD, update=None, opening='Watson took up the papers.'):
         self.env['FAKE_GH_PULL'] = json.dumps({
             'pull': {'head': {'sha': head}, 'user': {'login': 'Contributor'},
-                     'title': 'Correct the notice', 'commits': 1},
+                     'title': 'Correct the notice', 'commits': 1, 'state': 'open',
+                     'base': {'sha': 'e' * 40}, 'body': 'The original description.'},
             'commits': [{'sha': head, 'commit': {'message': 'Correct the notice',
                                                'committer': {'date': '2025-01-01T01:00:00Z'}}}],
         })
@@ -286,6 +295,14 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertEqual((review['state'], review['commit_id']), ('CHANGES_REQUESTED', HEAD))
         self.assertEqual(review['comments'], [{'path': 'app.txt', 'line': 1, 'side': 'RIGHT', 'body': 'Correct the notice.'}])
         self.assertIn(case['html_url'], review['body'])
+
+    def test_formal_review_recovers_a_submitted_approval_after_a_lost_acknowledgement(self):
+        self.env['FAKE_GH_LOSE_REVIEW_ACK'] = '1'
+        result = self.run_filer(*self.formal_review(verdict='READY'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [review] = json.loads(self.store.read_text())['reviews']
+        self.assertEqual(review['state'], 'APPROVED')
+        self.assertIn(review['html_url'], result.stdout)
 
     def test_formal_review_refuses_an_unanchored_finding_before_writing(self):
         self.assert_refused_before_writing(self.run_filer(*self.formal_review(line=2)), 'changed line')

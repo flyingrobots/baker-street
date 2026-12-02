@@ -25,9 +25,10 @@ import tempfile
 from urllib.parse import quote, unquote, urlsplit
 
 if __package__:
-    from . import case_comment
+    from . import case_comment, formal_review
 else:
     import case_comment
+    import formal_review
 
 COMMENT_LIMIT = 65536
 COMMENT_ROLES = ('holmes', 'watson', 'moriarty', 'report')
@@ -285,6 +286,57 @@ def case_context(args):
     info = login, case_text(' '.join(pull['title'].split()), 'pull request title')
     return info, [(sha, case_comment.utc(stamp), case_text(subject, 'commit subject'))
                   for sha, stamp, subject in rows]
+
+
+def pull_pages(endpoint):
+    return [item for page in json_values(gh('api', '--paginate', endpoint)) for item in page]
+
+
+def check_formal_review(args):
+    endpoint = f'repos/{args.repo}/pulls/{args.pr}'
+    stamp = formal_review.seal(pull_metadata(args))
+    _, findings = args.formal_record
+    if findings:
+        formal_review.check_anchors(findings, pull_pages(endpoint + '/files?per_page=100'))
+    if formal_review.seal(pull_metadata(args)) != stamp:
+        raise ValueError('The pull request changed while its formal review was prepared.')
+    return stamp
+
+
+def submit_formal_review(args, case_url, stamp):
+    if formal_review.seal(pull_metadata(args)) != stamp:
+        raise ValueError('The pull request changed before the formal review. Re-examine it before filing.')
+    route = f'repos/{args.repo}/pulls/{args.pr}/reviews'
+    actor = json.loads(gh('api', 'user'))['login']
+    payload, marker = formal_review.payload(args, case_url)
+    _, state = formal_review.EVENTS[args.case_prose.verdict]
+
+    def existing():
+        return formal_review.matching_review(pull_pages(route + '?per_page=100'), actor, marker, payload, state)
+
+    review = existing()
+    if review is None:
+        if formal_review.seal(pull_metadata(args)) != stamp:
+            raise ValueError('The pull request changed before the formal review. Re-examine it before filing.')
+        with tempfile.NamedTemporaryFile('w', suffix='.json') as stream:
+            json.dump(payload, stream)
+            stream.flush()
+            try:
+                review = json.loads(gh('api', '-X', 'POST', route, '--input', stream.name))
+            except RuntimeError:
+                review = existing()
+                if review is None:
+                    raise
+        if formal_review.matching_review([review], actor, marker, payload, state) is None:
+            raise RuntimeError('GitHub did not confirm the submitted formal review.')
+    if payload['comments']:
+        comments = pull_pages(route + f'/{review["id"]}/comments?per_page=100')
+        observed = sorted((comment['path'], comment['body']) for comment in comments
+                          if comment.get('original_commit_id') == args.head)
+        expected = sorted((comment['path'], comment['body']) for comment in payload['comments'])
+        if observed != expected:
+            raise RuntimeError('GitHub did not confirm all inline findings on the examined head.')
+    return review['html_url']
 
 
 def regular(path):
@@ -685,6 +737,8 @@ def parse(argv):
     p.add_argument('--round', required=True, type=int)
     p.add_argument('--head', required=True, help='full commit ID the report reviewed')
     p.add_argument('--report', required=True, help='the report file')
+    p.add_argument('--archive-only', action='store_true', help='file an investigator’s paper without a comment')
+    p.add_argument('--formal-review', type=Path, help='formal review summary and inline findings JSON')
     p.add_argument('--case-post', type=Path, help='case prose JSON for the public report comment')
     p.add_argument('--label', help='distinguishes two reports of one role in one round, e.g. first, repairs')
     p.add_argument('--evidence', help='directory of the role\'s evidence: probes, inputs, commands, outputs, tests')
@@ -704,7 +758,11 @@ def parse(argv):
         p.error('--head must be a full lowercase commit ID')
     if args.case_post and (args.role != 'report' or args.label):
         p.error('--case-post requires the unlabelled report role')
-    if args.role in COMMENT_ROLES and not (args.tldr or args.case_post):
+    if args.archive_only and args.role == 'report':
+        p.error('--archive-only is for evidence and investigator papers')
+    if args.formal_review and not args.case_post:
+        p.error('--formal-review requires --case-post')
+    if args.role in COMMENT_ROLES and not (args.archive_only or args.tldr or args.case_post):
         p.error('--tldr is required for role %s' % args.role)
     if args.label is not None and not LABEL.fullmatch(args.label):
         p.error('--label must be letters, digits, spaces, dots, dashes or underscores, start with a letter or digit, '
@@ -745,6 +803,7 @@ def case_text(text, field):
 def main(argv=None):
     args = parse(argv)
     branch = 'baker-street/pr-%d' % args.pr
+    comments = args.role in COMMENT_ROLES and not args.archive_only
     try:
         clean_metadata(args, os.environ.get('HOME', ''))
         if args.case_post:
@@ -755,10 +814,13 @@ def main(argv=None):
             if offer:
                 offer = replace(offer, checks=case_text(offer.checks, 'repair checks'))
             args.case_prose = replace(prose, repair=offer, **values)
+        if args.formal_review:
+            args.formal_record = formal_review.read_record(args.formal_review, case_text, case_comment.unique_fields)
+            formal_stamp = check_formal_review(args)
         files, skipped, args.redactions = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
                                  os.environ.get('HOME', ''), args.exclude, args.max_file_bytes,
                                  'https://github.com/%s/blob/%s/' % (args.repo, branch))
-    except (OSError, Refused, ValueError) as e:
+    except (KeyError, TypeError, OSError, Refused, RuntimeError, ValueError) as e:
         say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     if args.dry_run:
@@ -773,7 +835,7 @@ def main(argv=None):
         for rel in skipped:
             say('  left out (over --max-file-bytes): ' + rel)
         say('\ncommit message:\n' + commit_message(args, files))
-        if args.role not in COMMENT_ROLES:
+        if not comments:
             say('\nwould not post a comment for the %s role on %s#%d' % (args.role, args.repo, args.pr))
             return 0
         try:
@@ -784,9 +846,12 @@ def main(argv=None):
             return 2
         say('\nwould %s the %s comment on %s#%d:\n%s' % ('update' if existing else 'post', args.role,
                                                           args.repo, args.pr, body))
+        if args.formal_review:
+            payload, _ = formal_review.payload(args, '(case comment URL after filing)')
+            say('\nwould submit formal review:\n' + json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     try:
-        if args.role in COMMENT_ROLES:
+        if comments:
             # Build the comment before anything is pushed, so a comment that cannot be written stops the filing.
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
@@ -794,9 +859,12 @@ def main(argv=None):
         say('archived %d file(s) on %s at %s' % (len(files), branch, commit[:7]))
         for rel in skipped:
             say('left out (over --max-file-bytes): ' + rel)
-        if args.role in COMMENT_ROLES:
-            say('comment: ' + post_comment(args, branch, files, existing, body))
-    except RuntimeError as e:
+        if comments:
+            case_url = post_comment(args, branch, files, existing, body)
+            say('comment: ' + case_url)
+            if args.formal_review:
+                say('formal review: ' + submit_formal_review(args, case_url, formal_stamp))
+    except (KeyError, TypeError, RuntimeError, ValueError) as e:
         say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     return 0

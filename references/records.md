@@ -281,9 +281,10 @@ whole Repair Menus in public comments.
 
 For a case posted to a GitHub pull request, file each report with `scripts/file_report.py`:
 the [public case post](public-case-post.md) carries the current findings, each
-round's verdict, and links every round's checker, blind-pass and case reports; each testifying role's
-comment carries its latest report; every report and the evidence fit for the
-repository's audience are on the evidence branch. Identify each report and its actual author or
+round's verdict, and links every round's investigator papers and checks.
+The formal review records the decision at the examined head and carries any
+inline findings. Every report and the evidence fit for the repository's audience
+are on the evidence branch. Identify each report and its actual author or
 reviewer basis. Keep Watson's frozen first deposition distinct from recall;
 retain visible errata beside the affected testimony and include the decision
 check. A triage case includes only the inquiry and check actually performed.

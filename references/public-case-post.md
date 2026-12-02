@@ -1,6 +1,6 @@
 # The public case post
 
-Use this form for the front-office comment on a pull request. It accompanies the adjudicated case file and the investigators’ separate reports. The posting authority remains in the [action charter](charter.md).
+Use this form for the front-office comment on a pull request. It accompanies the formal review and links to the investigators’ archived reports. The posting authority remains in the [action charter](charter.md).
 
 > Watson laid the amended papers upon the desk. “Shall I begin a fresh account?”
 >
@@ -34,4 +34,11 @@ File a reproduction and proposed repair when the evidence warrants a change. The
 
 Use the same top-level comment for every examination. Its opening title, thank-you and opening scene remain as first filed. Append one return scene for each new examination, keep each prior verdict and changelog row, and replace the current verdict, findings and closing. The collapsed timeline takes the full current commit range from the pull request and a review entry from every changelog row. Commit groups and review groups are separate.
 
-File the evidence and companion reports before the front-office comment. Invoke `scripts/file_report.py` with `--role report --case-post case-post.json --report current-findings.md` and the ordinary filing particulars. Add `--dry-run` for a local rehearsal. Inspect the opening, the chronological timeline, the current decision and repairs, the prior verdicts, and the ending changelog. Check that the latest verdict agrees with the checked case and that each review entry corresponds to one changelog row.
+File Holmes, Watson and Moriarty with `--archive-only`. File the other evidence and checks before the front-office comment. Invoke `scripts/file_report.py` with `--role report --case-post case-post.json --formal-review formal-review.json --report current-findings.md` and the ordinary filing particulars. Add `--dry-run` for a local rehearsal. Inspect the opening, the chronological timeline, the current decision and repairs, the prior verdicts, and the ending changelog. Check that the latest verdict agrees with the checked case and that each review entry corresponds to one changelog row.
+
+
+## Submit the formal decision
+
+Supply a UTF-8 JSON object under `--formal-review` with a nonempty `summary` and a `comments` list. Each inline entry has `path`, the positive integer right-side `line`, and `body`. Use a changed line on the examined head for each actionable finding. Keep findings without an exact changed line in the summary or case. Use an empty list when the review requires no inline findings.
+
+The filer submits `APPROVE` for `READY`, `REQUEST_CHANGES` for `CHANGES_REQUIRED` or `BLOCKED`, and `COMMENT` for `INVESTIGATION_REQUIRED`. It verifies the pull request before and after locating inline findings, then checks it before sending the decision. Read back the state, examined commit and case link. On a lost acknowledgement, repeat the same filing command so the filer can find the existing receipt. A later examination submits a new formal review and amends the existing case comment. Use the required reviewing account. If the review cannot be submitted, report that refusal and retain the case receipt.
