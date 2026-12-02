@@ -13,6 +13,9 @@ class PullRequestCommentRuleTests(unittest.TestCase):
     def setUp(self):
         self.section = words('SKILL.md').split('## 5.', 1)[1].split('## 6.', 1)[0]
 
+    def test_investigator_filing_example_archives_the_report(self):
+        self.assertIn('--role moriarty --archive-only', self.section)
+
     def test_every_report_is_filed_with_the_script(self):
         self.assertIn('File every report with `scripts/file_report.py`', self.section)
         self.assertIn('[Report filer](scripts/file_report.py)', words('SKILL.md'))

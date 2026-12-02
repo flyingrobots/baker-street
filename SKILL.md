@@ -322,7 +322,7 @@ Before using the example, set `REVIEWED_HEAD` to the complete lowercase commit
 ID examined in the case, and substitute the repository and filing particulars.
 
 ```bash
-python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --round 2 \
+python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --archive-only --round 2 \
   --head "$REVIEWED_HEAD" --report MORIARTY.md --evidence evidence/moriarty \
   --tldr "Two of fourteen attacks landed; both repaired." \
   --who "Claude (Opus 5.5)" --why "Round 2 review" --trailer "Agent-Tool: Claude Code"
