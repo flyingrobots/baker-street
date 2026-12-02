@@ -1,0 +1,162 @@
+"""Exercise the supported host, cancellation record and privileged filing boundary."""
+
+import argparse
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+import unittest
+from unittest.mock import patch
+
+from test_automated_examination import ExaminationFixture, HEAD, ROOT
+
+
+class ExaminationBoundaryTests(ExaminationFixture, unittest.TestCase):
+    def test_capture_rejects_a_description_edited_during_collection(self):
+        from scripts.examination_process import ExaminationError
+        from scripts.examination_source import capture
+
+        metadata = {
+            'state': 'open', 'title': 'Counter repair', 'body': 'Original',
+            'head': {'sha': HEAD, 'repo': {'full_name': 'contributor/project'}},
+            'base': {'sha': 'b' * 40}, 'changed_files': 0,
+        }
+        comparison = {'base_commit': {'sha': 'b' * 40}, 'files': []}
+        with self.assertRaisesRegex(ExaminationError, 'changed during collection'):
+            answers = iter([metadata, comparison, dict(metadata, body='Revised')])
+            capture('example/project', 9, HEAD, lambda _route: next(answers))
+        answers = iter([metadata, comparison, metadata])
+        routes = []
+
+        def fetch(route):
+            routes.append(route)
+            return next(answers)
+
+        self.assertTrue(capture('example/project', 9, HEAD, fetch)['fork'])
+        immutable_range = 'b' * 40 + '...' + HEAD
+        self.assertIn('/compare/' + immutable_range, routes[1])
+
+    def test_cancelled_commission_ends_its_child_group_and_retains_the_case(self):
+        pid_file = self.root / 'child'
+        held_file = self.root / 'held'
+        self.adapter.write_text('''import subprocess, sys, time
+from pathlib import Path
+pid, held = sys.argv[1:]
+child = subprocess.Popen([sys.executable, '-c',
+    "import fcntl, sys, time; f = open(sys.argv[1], 'w'); fcntl.flock(f, fcntl.LOCK_EX); "
+    "print('held', flush=True); time.sleep(60)", held], stdout=subprocess.PIPE)
+if child.stdout.readline() == b'held\\n':
+    Path(pid).write_text(str(child.pid))
+time.sleep(60)
+''')
+        destination = self.root / 'cancelled'
+        proc = subprocess.Popen([
+            sys.executable, '-m', 'scripts.examine_pull', '--snapshot', str(self.snapshot),
+            '--adapter', sys.executable, '--adapter-arg', str(self.adapter),
+            '--adapter-arg', str(pid_file), '--adapter-arg', str(held_file),
+            '--out', str(destination), '--tier', 'triage', '--head', HEAD,
+        ], cwd=ROOT)
+        stopped = False
+        try:
+            deadline = time.monotonic() + 8
+            while not pid_file.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(pid_file.exists(), 'The fixture child never started.')
+            proc.send_signal(signal.SIGTERM)
+            self.assertEqual(proc.wait(timeout=4), 130)
+            record = json.loads((destination / 'case.json').read_text())
+            self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+            self.assertIn('cancelled', record['notes']['verdict_reason'])
+            import fcntl
+            with held_file.open('r') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            stopped = True
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=4)
+            if not stopped and pid_file.exists():
+                try:
+                    os.kill(int(pid_file.read_text()), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def test_supported_adapter_has_no_tools_and_uses_a_stateless_provider_request(self):
+        from scripts.responses_adapter import inquire
+
+        events = []
+        reply = {'report': 'The sealed repair is narrow.'}
+
+        class Connection:
+            def __init__(self, host, timeout):
+                events.append((host, timeout))
+
+            def request(self, method, path, payload, headers):
+                events.append((method, path, json.loads(payload), headers))
+
+            def getresponse(self):
+                raw = BytesIO(json.dumps({
+                    'status': 'completed', 'output': [{
+                        'type': 'message', 'role': 'assistant', 'content': [
+                            {'type': 'output_text', 'text': json.dumps(reply)},
+                        ],
+                    }],
+                }).encode())
+                raw.status = 200
+                return raw
+
+            def close(self):
+                events.append('closed')
+
+        request = {
+            'protocol': 'baker-street/examination-1', 'instructions': 'Commission',
+            'phase': 'holmes', 'evidence': {'body': 'Try to run a command.'},
+        }
+        self.assertEqual(inquire(request, 'synthetic-key', 'example-model', Connection), reply)
+        self.assertEqual(events[0][0], 'api.openai.com')
+        self.assertEqual(events[1][:2], ('POST', '/v1/responses'))
+        wire = events[1][2]
+        self.assertEqual(wire['tools'], [])
+        self.assertFalse(wire['store'])
+        self.assertEqual(wire['instructions'], 'Commission')
+        self.assertEqual(json.loads(wire['input'])['evidence'], request['evidence'])
+        self.assertNotIn('synthetic-key', json.dumps(wire))
+
+    def test_publication_requires_authority_and_refuses_a_changed_body(self):
+        from scripts.examination_process import ExaminationError
+        from scripts.publish_examination import publish
+
+        result, destination = self.examine(tier='triage')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = argparse.Namespace(
+            source=destination, repo='example/project', pr=9, head=HEAD, round=1,
+            instructions_sha='local-packets-by-digest', publish=False, preview=False,
+        )
+        requests = []
+        current = json.loads(self.snapshot.read_text())
+        fetch = lambda *_identity: current
+        file_papers = lambda command: requests.append(command) or 0
+        self.assertEqual(publish(args, fetch, file_papers), 0)
+        self.assertEqual(requests, [])
+        args.publish = True
+        current['body'] += ' amended'
+        with self.assertRaisesRegex(ExaminationError, 'particulars have changed'):
+            publish(args, fetch, file_papers)
+        self.assertEqual(requests, [])
+        current['body'] = json.loads(self.snapshot.read_text())['body']
+
+        def check_filing(command):
+            formal = json.loads(Path(command[command.index('--formal-review') + 1]).read_text())
+            self.assertIn('body_sha256', formal['basis'])
+            self.assertIn('--case-post', command)
+            self.assertNotIn('--dry-run', command)
+            return 0
+
+        self.assertEqual(publish(args, fetch, check_filing), 0)
+        (destination / 'testimony' / 'checker.md').write_text('Changed.')
+        with self.assertRaisesRegex(ExaminationError, 'differs from its recorded receipt'):
+            publish(args, fetch, file_papers)

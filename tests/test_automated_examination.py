@@ -13,7 +13,7 @@ HEAD = 'a' * 40
 BASE = 'b' * 40
 
 
-class AutomatedExaminationTests(unittest.TestCase):
+class ExaminationFixture:
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
         self.addCleanup(self.scratch.cleanup)
@@ -35,6 +35,9 @@ if request['phase'] == 'adjudicate':
     reply = {'decision':'READY','findings':[],'rulings':[],'summary':'The examined contract holds.',
              'title':'The Case of the Counter','opening':'Watson examined the papers.',
              'closing':'Holmes returned the folio.'}
+elif request['phase'] == 'recall':
+    reply = {'report':'I examined the proposed repairs.','repair_menu':[],'probe_triage':[]}
+
 elif request['phase'] == 'checker':
     reply = {'decision':'READY','report':'I checked the evidence and the ruling.'}
 else:
@@ -42,16 +45,20 @@ else:
 print(json.dumps(reply))
 ''')
 
-    def examine(self, *extra, tier='standard'):
+    def examine(self, *extra, tier='standard', adapter=True):
         destination = self.root / 'case'
+        command = [
+            '--adapter', sys.executable, '--adapter-arg', str(self.adapter),
+            '--adapter-arg', str(self.transcript),
+        ] if adapter else []
         result = subprocess.run([
             sys.executable, '-m', 'scripts.examine_pull', '--snapshot', str(self.snapshot),
-            '--adapter', sys.executable, '--adapter-arg', str(self.adapter),
-            '--adapter-arg', str(self.transcript), '--out', str(destination), '--tier', tier,
+            *command, '--out', str(destination), '--tier', tier,
             '--head', HEAD, *extra,
         ], cwd=ROOT, capture_output=True, text=True, timeout=15)
         return result, destination
 
+class AutomatedExaminationTests(ExaminationFixture, unittest.TestCase):
     def test_standard_route_holds_real_inquiries_and_keeps_the_checked_case(self):
         result, destination = self.examine()
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -86,7 +93,7 @@ print(json.dumps(reply))
         for program in ('print("{")', 'print("x" * 60000)'):
             with self.subTest(program=program):
                 self.adapter.write_text(program)
-                result, destination = self.examine(
+                result, _ = self.examine(
                     '--out', str(self.root / str(len(program))), tier='triage',
                 )
                 self.assertNotEqual(result.returncode, 0)
@@ -125,10 +132,7 @@ print(json.dumps(reply))
         from unittest.mock import patch
 
         with patch.dict('os.environ', {'OPENAI_API_KEY': ''}):
-            result, destination = self.examine(
-                '--adapter', sys.executable, '--adapter-arg=-m',
-                '--adapter-arg=scripts.responses_adapter', tier='triage',
-            )
+            result, destination = self.examine(tier='triage', adapter=False)
         self.assertNotEqual(result.returncode, 0)
         record = json.loads((destination / 'case.json').read_text())
         self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')

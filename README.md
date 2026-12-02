@@ -23,7 +23,7 @@ what was checked. Give it a PR, source file, specification, or disputed claim.
 Use it when you need to explain a merge decision, reproduce a suspected defect,
 or establish that a fix addresses the original failure.
 
-[Install the skill](docs/INSTALL.md) · [Browse a complete case](evals/results/workflow-2026-11-01/README.md)
+[Install the skill](docs/INSTALL.md) · [Browse a complete case](evals/results/workflow-2026-11-01/README.md) · [Commission an examination through GitHub Actions](docs/EXAMINATION-ACTION.md)
 
 ## What you get
 
