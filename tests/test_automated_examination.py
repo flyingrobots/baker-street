@@ -23,7 +23,9 @@ class ExaminationFixture:
         self.snapshot.write_text(json.dumps({
             'repository': 'example/project', 'number': 9, 'head': HEAD, 'base': BASE, 'merge_base': 'd' * 40,
             'title': 'Guard the counter', 'body': 'Review the changed branch.',
-            'files': [{'filename': 'counter.py', 'status': 'modified', 'patch': '@@ -1 +1 @@\n-old\n+new'}],
+            'fork': False, 'changed_files': 1, 'limitation': '',
+            'files': [{'filename': 'counter.py', 'status': 'modified',
+                       'patch': '@@ -1 +1 @@\n-old\n+new', 'changes': 2}],
         }))
         self.transcript = self.root / 'calls.jsonl'
         self.adapter = self.root / 'model-port.py'
@@ -147,6 +149,31 @@ class AutomatedExaminationTests(ExaminationFixture, unittest.TestCase):
                     (self.root / str(len(program)) / 'case.json').read_text()
                 )
                 self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+
+    def test_patch_rows_follow_git_line_feeds(self):
+        snapshot = json.loads(self.snapshot.read_text())
+        snapshot['files'][0].update(patch='@@ -1 +1 @@\n-old\n+new\u2028+text', changes=2)
+        self.snapshot.write_text(json.dumps(snapshot))
+        result, destination = self.examine(tier='triage')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = json.loads((destination / 'case.json').read_text())
+        self.assertEqual(record['decision'], 'READY')
+
+    def test_incomplete_comparisons_withhold_readiness(self):
+        baseline = json.loads(self.snapshot.read_text())
+        truncated = json.loads(self.snapshot.read_text())
+        truncated['files'][0]['changes'] = 3
+        incomplete = dict(baseline, merge_base=None, files=[],
+                          limitation='The comparison is unavailable.')
+        for label, snapshot in [('truncated', truncated), ('unavailable', incomplete)]:
+            with self.subTest(label=label):
+                self.snapshot.write_text(json.dumps(snapshot))
+                target = self.root / label
+                result, _ = self.examine('--out', str(target), tier='triage')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                record = json.loads((target / 'case.json').read_text())
+                self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+                self.assertTrue(record['notes']['limitation'])
 
     def test_prose_above_publication_allowance_cannot_become_a_checked_case(self):
         original = self.adapter.read_text()

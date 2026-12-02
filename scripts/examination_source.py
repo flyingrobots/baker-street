@@ -166,7 +166,7 @@ def limitation(snapshot):
         if not patch and (entry.get('changes', 0) or entry['status'] != 'renamed'):
             return 'GitHub omitted a changed file patch.'
         if 'changes' in entry:
-            changed = sum(row.startswith(('+', '-')) for row in patch.splitlines())
+            changed = sum(row.startswith(('+', '-')) for row in patch.split('\n'))
             if changed != entry['changes']:
                 return 'GitHub supplied a truncated changed file patch.'
     return ''
