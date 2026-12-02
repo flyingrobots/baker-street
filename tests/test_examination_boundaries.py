@@ -126,7 +126,10 @@ child = subprocess.Popen([sys.executable, '-c',
     "import fcntl, sys, time; f = open(sys.argv[1], 'w'); fcntl.flock(f, fcntl.LOCK_EX); "
     "print('held', flush=True); time.sleep(60)", held], stdout=subprocess.PIPE)
 if child.stdout.readline() == b'held\\n':
-    Path(pid).write_text(str(child.pid))
+    destination = Path(pid)
+    pending = destination.with_suffix('.pending')
+    pending.write_text(str(child.pid))
+    pending.replace(destination)
 time.sleep(60)
 ''')
         destination = self.root / 'cancelled'
@@ -142,6 +145,7 @@ time.sleep(60)
             while not pid_file.exists() and proc.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.02)
             self.assertTrue(pid_file.exists(), 'The fixture child never started.')
+            self.assertGreater(int(pid_file.read_text()), 0)
             proc.send_signal(signal.SIGTERM)
             self.assertEqual(proc.wait(timeout=4), 130)
             record = json.loads((destination / 'case.json').read_text())
@@ -149,17 +153,27 @@ time.sleep(60)
             self.assertIn('cancelled', record['notes']['verdict_reason'])
             import fcntl
             with held_file.open('r') as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                release_deadline = time.monotonic() + 3
+                while True:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= release_deadline:
+                            self.fail('The fixture descendant still holds its lock.')
+                        time.sleep(0.02)
             stopped = True
         finally:
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=4)
             if not stopped and pid_file.exists():
-                try:
-                    os.kill(int(pid_file.read_text()), signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                identity = pid_file.read_text()
+                if identity.isdecimal():
+                    try:
+                        os.kill(int(identity), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
 
     def test_live_readback_cannot_present_an_amended_snapshot_as_current(self):
         from scripts.examination_process import ExaminationError
