@@ -29,9 +29,13 @@ def decode(payload):
         raise ExaminationError('The JSON document contains a non-finite number.')
 
     try:
-        return json.loads(payload, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
-    except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
-        raise ExaminationError('The JSON document is malformed.') from error
+        value = json.loads(payload, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
+        # Valid JSON number syntax can still overflow Python's float. Escaped
+        # lone surrogates likewise cannot enter the case's canonical UTF-8.
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8')
+        return value
+    except (ValueError, RecursionError) as error:
+        raise ExaminationError('The JSON document cannot enter the canonical UTF-8 record.') from error
 
 
 def stop_group(process):

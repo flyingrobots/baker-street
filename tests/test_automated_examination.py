@@ -147,6 +147,23 @@ class AutomatedExaminationTests(ExaminationFixture, unittest.TestCase):
                 )
                 self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
 
+    def test_noncanonical_json_values_leave_a_readable_unresolved_case(self):
+        original = self.adapter.read_text()
+        for name, wire in [('overflow', '1e999'), ('surrogate', '"\\ud800"')]:
+            with self.subTest(name=name):
+                script = original.replace(
+                    'print(json.dumps(reply))',
+                    "if request['phase'] == 'adjudicate':\n"
+                    "    reply['rulings'] = [{'reading': 'WIRE_FIXTURE'}]\n"
+                    f"print(json.dumps(reply).replace('\"WIRE_FIXTURE\"', {wire!r}))",
+                )
+                self.adapter.write_text(script)
+                out = self.root / name
+                result, _ = self.examine('--out', str(out), tier='triage')
+                self.assertNotEqual(result.returncode, 0)
+                record = json.loads((out / 'case.json').read_text())
+                self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+
     def test_an_adapter_timeout_preserves_uncertainty(self):
         self.adapter.write_text('import time\ntime.sleep(60)\n')
         result, destination = self.examine('--phase-seconds', '1', tier='triage')
