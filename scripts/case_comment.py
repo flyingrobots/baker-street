@@ -138,7 +138,8 @@ def review_entries(rows):
         if not match:
             raise ValueError('A case changelog row has no review number.')
         number, verdict = match.groups()
-        if entries and int(number) <= entries[-1][0]:
+        if entries and (int(number) < entries[-1][0]
+                        or (int(number) == entries[-1][0] and (verdict or entries[-1][1]))):
             raise ValueError('Case review numbers must increase in the changelog.')
         entries.append((int(number), verdict, sha, utc(timestamp)))
     return entries

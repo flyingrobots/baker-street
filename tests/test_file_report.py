@@ -1,4 +1,5 @@
 """scripts/file_report.py: archive a report on the evidence branch and update its role's comment."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -43,7 +44,8 @@ FAKE_GH = textwrap.dedent('''\
         if method == 'GET' and '/comments?' in path:
             rid = int(path.split('/reviews/', 1)[1].split('/', 1)[0])
             prior = next(review for review in reviews if review['id'] == rid)
-            print(json.dumps([{**comment, 'original_commit_id': prior['commit_id']}
+            print(json.dumps([{**comment, 'original_commit_id': prior['commit_id'],
+                               'line': 99 if os.environ.get('FAKE_GH_WRONG_INLINE') else comment['line']}
                               for comment in prior['comments']]))
         elif method == 'GET':
             print(json.dumps(reviews))
@@ -62,6 +64,12 @@ FAKE_GH = textwrap.dedent('''\
         print(json.dumps([{'filename': 'app.txt', 'patch': '@@ -1 +1 @@\\n-old\\n+new'}]))
     elif method == 'GET' and '/pulls/' in path:
         snapshot = json.loads(os.environ['FAKE_GH_PULL'])
+        if os.environ.get('FAKE_GH_CHANGE_BODY_AFTER_ARCHIVE') and '/commits?' not in path:
+            import subprocess
+            ref = subprocess.run(['git', '--git-dir', os.environ['FAKE_GH_CHANGE_BODY_AFTER_ARCHIVE'],
+                                  'rev-parse', '--verify', 'refs/heads/baker-street/pr-7'], capture_output=True)
+            if ref.returncode == 0:
+                snapshot['pull']['body'] = 'Changed after the evidence push.'
         print(json.dumps(snapshot['commits'] if '/commits?' in path else snapshot['pull']))
     elif method == 'GET' and '/issues/comments/' in path:
         cid = int(path.rsplit('/', 1)[1])
@@ -276,7 +284,9 @@ class FilerEndToEndTests(unittest.TestCase):
     def formal_review(self, line=1, verdict='CHANGES_REQUIRED'):
         args = self.case_post(verdict)
         review = self.report.with_name('formal.json')
-        review.write_text(json.dumps({'summary': 'Please amend the notice.',
+        basis = {'base': 'e' * 40, 'title': 'Correct the notice',
+                 'body_sha256': hashlib.sha256(b'The original description.').hexdigest()}
+        review.write_text(json.dumps({'basis': basis, 'summary': 'Please amend the notice.',
                                       'comments': [{'path': 'app.txt', 'line': line, 'body': 'Correct the notice.'}]}))
         return (*args, '--formal-review', str(review))
 
@@ -303,6 +313,52 @@ class FilerEndToEndTests(unittest.TestCase):
         [review] = json.loads(self.store.read_text())['reviews']
         self.assertEqual(review['state'], 'APPROVED')
         self.assertIn(review['html_url'], result.stdout)
+
+    def test_formal_review_refuses_a_changed_description_at_the_same_head(self):
+        args = self.formal_review()
+        snapshot = json.loads(self.env['FAKE_GH_PULL'])
+        snapshot['pull']['body'] = 'A different description at the same head.'
+        self.env['FAKE_GH_PULL'] = json.dumps(snapshot)
+        self.assert_refused_before_writing(self.run_filer(*args), 'description')
+
+    def test_a_description_edit_during_archival_prevents_case_and_review_publication(self):
+        args = self.formal_review()
+        self.env['FAKE_GH_CHANGE_BODY_AFTER_ARCHIVE'] = str(self.remote)
+        result = self.run_filer(*args)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('description', result.stderr)
+        self.assertEqual(self.comments(), [])
+
+    def test_formal_review_checks_the_line_of_the_published_finding(self):
+        self.env['FAKE_GH_WRONG_INLINE'] = '1'
+        result = self.run_filer(*self.formal_review())
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('confirm all inline findings', result.stderr)
+
+    def test_public_case_preserves_two_legacy_filings_in_one_round(self):
+        for label in ('first', 'amended'):
+            self.assertEqual(self.run_filer('--role', 'report', '--label', label).returncode, 0)
+        arguments = self.formal_review()
+        prose_path = Path(arguments[arguments.index('--case-post')+1])
+        prose = json.loads(prose_path.read_text())
+        prose['update'] = 'The author returned with the folio.'
+        prose_path.write_text(json.dumps(prose))
+        result = self.run_filer(*arguments, round_=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [comment] = self.comments()
+        self.assertEqual(len(file_report.parse_changelog(comment['body'])), 3)
+
+    def test_dry_run_refuses_a_conflicting_formal_review_receipt(self):
+        args = self.formal_review()
+        self.assertEqual(self.run_filer(*args).returncode, 0)
+        review_path = Path(args[-1])
+        record = json.loads(review_path.read_text())
+        record['summary'] = 'A different account of the same examination.'
+        review_path.write_text(json.dumps(record))
+        result = self.run_filer(*args, '--dry-run')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('different or dismissed review', result.stderr)
+        self.assertEqual(len(json.loads(self.store.read_text())['reviews']), 1)
 
     def test_formal_review_refuses_an_unanchored_finding_before_writing(self):
         self.assert_refused_before_writing(self.run_filer(*self.formal_review(line=2)), 'changed line')

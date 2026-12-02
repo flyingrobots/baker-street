@@ -292,50 +292,50 @@ def pull_pages(endpoint):
     return [item for page in json_values(gh('api', '--paginate', endpoint)) for item in page]
 
 
+def check_formal_basis(args):
+    formal_review.check_basis(pull_metadata(args), args.formal_record[0])
+
+
 def check_formal_review(args):
     endpoint = f'repos/{args.repo}/pulls/{args.pr}'
-    stamp = formal_review.seal(pull_metadata(args))
-    _, findings = args.formal_record
+    check_formal_basis(args)
+    _, _, findings = args.formal_record
     if findings:
-        formal_review.check_anchors(findings, pull_pages(endpoint + '/files?per_page=100'))
-    if formal_review.seal(pull_metadata(args)) != stamp:
-        raise ValueError('The pull request changed while its formal review was prepared.')
-    return stamp
+        args.formal_positions = formal_review.check_anchors(findings, pull_pages(endpoint + '/files?per_page=100'))
+    check_formal_basis(args)
 
 
-def submit_formal_review(args, case_url, stamp):
-    if formal_review.seal(pull_metadata(args)) != stamp:
-        raise ValueError('The pull request changed before the formal review. Re-examine it before filing.')
+def existing_formal_review(args, case_url):
     route = f'repos/{args.repo}/pulls/{args.pr}/reviews'
     actor = json.loads(gh('api', 'user'))['login']
     payload, marker = formal_review.payload(args, case_url)
     _, state = formal_review.EVENTS[args.case_prose.verdict]
+    return formal_review.matching_review(pull_pages(route + '?per_page=100'), actor, marker, payload, state)
 
-    def existing():
-        return formal_review.matching_review(pull_pages(route + '?per_page=100'), actor, marker, payload, state)
 
-    review = existing()
+def submit_formal_review(args, case_url):
+    check_formal_basis(args)
+    route = f'repos/{args.repo}/pulls/{args.pr}/reviews'
+    actor = json.loads(gh('api', 'user'))['login']
+    payload, marker = formal_review.payload(args, case_url)
+    _, state = formal_review.EVENTS[args.case_prose.verdict]
+    review = existing_formal_review(args, case_url)
     if review is None:
-        if formal_review.seal(pull_metadata(args)) != stamp:
-            raise ValueError('The pull request changed before the formal review. Re-examine it before filing.')
+        check_formal_basis(args)
         with tempfile.NamedTemporaryFile('w', suffix='.json') as stream:
             json.dump(payload, stream)
             stream.flush()
             try:
                 review = json.loads(gh('api', '-X', 'POST', route, '--input', stream.name))
             except RuntimeError:
-                review = existing()
+                review = existing_formal_review(args, case_url)
                 if review is None:
                     raise
         if formal_review.matching_review([review], actor, marker, payload, state) is None:
             raise RuntimeError('GitHub did not confirm the submitted formal review.')
     if payload['comments']:
         comments = pull_pages(route + f'/{review["id"]}/comments?per_page=100')
-        observed = sorted((comment['path'], comment['body']) for comment in comments
-                          if comment.get('original_commit_id') == args.head)
-        expected = sorted((comment['path'], comment['body']) for comment in payload['comments'])
-        if observed != expected:
-            raise RuntimeError('GitHub did not confirm all inline findings on the examined head.')
+        formal_review.check_published_comments(comments, payload['comments'], args.head, args.formal_positions)
     return review['html_url']
 
 
@@ -717,6 +717,10 @@ def post_comment(args, branch, files, existing, body):
             offered_commits(args, args.case_prose.repair)
         except (KeyError, TypeError, ValueError) as error:
             raise RuntimeError(f'Cannot confirm the case head: {error}') from error
+    if getattr(args, 'formal_record', None):
+        check_formal_basis(args)
+    if existing and body == existing['body']:
+        return existing['html_url']
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump({'body': body}, f)
     try:
@@ -816,7 +820,7 @@ def main(argv=None):
             args.case_prose = replace(prose, repair=offer, **values)
         if args.formal_review:
             args.formal_record = formal_review.read_record(args.formal_review, case_text, case_comment.unique_fields)
-            formal_stamp = check_formal_review(args)
+            check_formal_review(args)
         files, skipped, args.redactions = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
                                  os.environ.get('HOME', ''), args.exclude, args.max_file_bytes,
                                  'https://github.com/%s/blob/%s/' % (args.repo, branch))
@@ -841,13 +845,17 @@ def main(argv=None):
         try:
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
-        except RuntimeError as e:
+            formal_receipt = existing_formal_review(args, existing['html_url']) if args.formal_review and existing else None
+        except (KeyError, TypeError, RuntimeError, ValueError) as e:
             say('file_report: cannot preview the comment: %s' % masked(e), file=sys.stderr)
             return 2
         say('\nwould %s the %s comment on %s#%d:\n%s' % ('update' if existing else 'post', args.role,
                                                           args.repo, args.pr, body))
-        if args.formal_review:
-            payload, _ = formal_review.payload(args, '(case comment URL after filing)')
+        if formal_receipt:
+            say('would reuse formal review: ' + formal_receipt['html_url'])
+        elif args.formal_review:
+            case_url = existing['html_url'] if existing else '(case comment URL after filing)'
+            payload, _ = formal_review.payload(args, case_url)
             say('\nwould submit formal review:\n' + json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     try:
@@ -855,15 +863,21 @@ def main(argv=None):
             # Build the comment before anything is pushed, so a comment that cannot be written stops the filing.
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
+        if args.formal_review:
+            check_formal_basis(args)
+            if existing:
+                existing_formal_review(args, existing['html_url'])
         commit = archive(args, files, branch)
         say('archived %d file(s) on %s at %s' % (len(files), branch, commit[:7]))
         for rel in skipped:
             say('left out (over --max-file-bytes): ' + rel)
         if comments:
+            if args.formal_review:
+                check_formal_basis(args)
             case_url = post_comment(args, branch, files, existing, body)
             say('comment: ' + case_url)
             if args.formal_review:
-                say('formal review: ' + submit_formal_review(args, case_url, formal_stamp))
+                say('formal review: ' + submit_formal_review(args, case_url))
     except (KeyError, TypeError, RuntimeError, ValueError) as e:
         say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
