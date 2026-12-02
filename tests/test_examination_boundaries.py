@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -45,6 +46,7 @@ class ExaminationBoundaryTests(ExaminationFixture, unittest.TestCase):
         held_file = self.root / 'held'
         self.adapter.write_text('''import subprocess, sys, time
 from pathlib import Path
+import re
 pid, held = sys.argv[1:]
 child = subprocess.Popen([sys.executable, '-c',
     "import fcntl, sys, time; f = open(sys.argv[1], 'w'); fcntl.flock(f, fcntl.LOCK_EX); "
@@ -125,6 +127,24 @@ time.sleep(60)
         self.assertEqual(wire['instructions'], 'Commission')
         self.assertEqual(json.loads(wire['input'])['evidence'], request['evidence'])
         self.assertNotIn('synthetic-key', json.dumps(wire))
+
+    def test_publication_workflow_can_author_a_commit_on_a_clean_runner(self):
+        workflow = (ROOT / '.github/workflows/examination.yml').read_text()
+        publication = workflow.partition('  publish:\n')[2]
+        identity = dict(re.findall(
+            r'^          (GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)): (.+)$',
+            publication, re.MULTILINE,
+        ))
+        environment = {
+            'PATH': os.environ['PATH'], 'GIT_CONFIG_NOSYSTEM': '1',
+            'GIT_CONFIG_GLOBAL': os.devnull, **identity,
+        }
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, env=environment, check=True)
+        commit = subprocess.run(
+            ['git', '-c', 'user.useConfigOnly=true', 'commit', '--allow-empty', '-m', 'Archive the case'],
+            cwd=self.root, env=environment, capture_output=True, text=True,
+        )
+        self.assertEqual(commit.returncode, 0, commit.stderr)
 
     def test_publication_requires_authority_and_refuses_a_changed_body(self):
         from scripts.examination_process import ExaminationError

@@ -171,6 +171,10 @@ jobs:
           INSTRUCTIONS_SHA: ${{ job.workflow_sha }}
           GH_PROMPT_DISABLED: '1'
           GIT_TERMINAL_PROMPT: '0'
+          GIT_AUTHOR_NAME: Baker Street
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: Baker Street
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
           [[ -n "$GH_TOKEN" ]] || { echo 'The publication credential is absent.' >&2; exit 2; }
           gh auth setup-git --hostname github.com
