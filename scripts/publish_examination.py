@@ -82,7 +82,7 @@ def admitted(directory, repository, number, head, instructions):
             or header.get('reviewer_basis') != 'FRESH_AGENT'
             or header.get('round') != 1 or header.get('prior_case') != 'NONE'
             or notes.get('phase_receipts') != list(expected) or not notes.get('checker')
-            or 'checked_before_cancellation' in notes
+            or 'checked_before_cancellation' in notes or notes.get('cancelled_while_closing')
             or notes.get('checked_decision') != record['decision']
             or record['decision'] not in ('READY', 'CHANGES_REQUIRED', 'INVESTIGATION_REQUIRED', 'BLOCKED')):
         raise ExaminationError('The artifact does not contain the commissioned checked examination.')

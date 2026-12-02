@@ -116,6 +116,15 @@ class ExaminationBoundaryTests(ExaminationFixture, unittest.TestCase):
         self.assertEqual(result, 130)
         self.assertTrue((destination / 'papers/manifest.json').is_file())
         self.assertTrue((destination / 'findings.jsonl').is_file())
+        record = json.loads((destination / 'case.json').read_text())
+        self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+        receipt = json.loads((destination / 'papers/manifest.json').read_text())
+        self.assertEqual(receipt['current'], examine_pull.build_case.identity(record))
+        self.assertEqual(len(receipt['versions']), 2)
+        from scripts.examination_process import ExaminationError
+        from scripts.publish_examination import admitted
+        with self.assertRaises(ExaminationError):
+            admitted(destination, 'example/project', 9, HEAD, 'local-packets-by-digest')
 
     def test_capture_rejects_a_description_edited_during_collection(self):
         from scripts.examination_process import ExaminationError

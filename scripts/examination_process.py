@@ -105,8 +105,9 @@ def defer_interrupts():
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
 
-    def arm():
-        restore()
+    def arm(*, restore_handlers=True):
+        if restore_handlers:
+            restore()
         if interrupted:
             raise KeyboardInterrupt
 

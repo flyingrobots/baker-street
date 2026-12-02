@@ -218,19 +218,31 @@ class Case:
         self.record['notes']['checker'] = 'The fresh checker returned the recorded decision.'
         self.record['notes']['checked_decision'] = reply['decision']
 
+    def withhold(self, reason):
+        self.record['decision'] = 'INVESTIGATION_REQUIRED'
+        self.record['notes']['verdict_reason'] = reason
+        self.record['notes'].setdefault('investigations_needed', []).append(reason)
+
+    def write_papers(self):
+        json_file(self.out / 'case.json', self.record)
+        build_case.write_case(self.record, self.out / 'papers')
+
     def finish(self, reason=None):
         if reason:
-            self.record['decision'] = 'INVESTIGATION_REQUIRED'
-            self.record['notes']['verdict_reason'] = reason
-            self.record['notes'].setdefault('investigations_needed', []).append(reason)
+            self.withhold(reason)
         with defer_interrupts() as arm:
-            json_file(self.out / 'case.json', self.record)
-            build_case.write_case(self.record, self.out / 'papers')
+            self.write_papers()
             if self.record['notes'].get('checker'):
                 self.record_ledger()
             try:
-                arm()
+                arm(restore_handlers=False)
             except KeyboardInterrupt:
+                notes = self.record['notes']
+                notes['cancelled_while_closing'] = True
+                if notes.get('checker'):
+                    notes['checker'] = 'The fresh check preceded cancellation of the local filing.'
+                self.withhold('The examination was cancelled while the local papers were written.')
+                self.write_papers()
                 return 130
         return 0
 
@@ -307,12 +319,10 @@ def main():
         case.finish('The examination was cancelled before its obligations were completed.')
         return 130
     except ExaminationError as error:
-        case.finish(str(error))
         print(str(error), file=sys.stderr)
-        return 2
+        return case.finish(str(error)) or 2
     except (OSError, ValueError, TypeError, RecursionError, KeyError):
-        case.finish('The examination could not establish an admissible record.')
-        return 2
+        return case.finish('The examination could not establish an admissible record.') or 2
     if args.verify_current:
         try:
             verify_current(evidence)
@@ -324,8 +334,7 @@ def main():
             return 130
         except ExaminationError:
             case.record['notes']['freshness'] = 'Historical or unconfirmed. The final readback could not establish currentness.'
-            case.finish()
-            return 2
+            return case.finish() or 2
         case.record['notes']['freshness'] = 'GitHub confirmed the same head, base, title and body after the check.'
     return case.finish()
 
