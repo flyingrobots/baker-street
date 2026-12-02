@@ -11,6 +11,7 @@ from .examination_process import ExaminationError, REPLY_LIMIT
 from .examination_source import capture, check_target, digest, read_bounded
 from .examine_pull import json_file
 
+REPORT_LIMIT = 16 * 1024
 EXPECTED_PHASES = {
     'triage': ('holmes', 'adjudicate', 'checker'),
     'focused': ('watson', 'holmes', 'moriarty', 'adjudicate', 'recall', 'checker'),
@@ -37,6 +38,7 @@ def manuscript(record, repository, number, round_, names):
     ]
     if notes['limitation']:
         lines.append(literal(notes['limitation']))
+    introduction = list(lines)
     if record['findings']:
         lines.append('## Findings')
     for finding in record['findings']:
@@ -53,9 +55,19 @@ def manuscript(record, repository, number, round_, names):
     if repairs:
         lines.append('The proposed repairs and acceptance checks are in the full case.')
     reports = '\n'.join(f'- [{name.capitalize()}]({root}/{name}.md)' for name in names)
-    lines.append('<details>\n<summary>Full case, investigators and decision check</summary>\n\n'
-                 + f'- [Full case]({root}/CASE_FILE.md)\n' + reports + '\n\n</details>')
-    return '\n\n'.join(lines) + '\n'
+    links = ('<details>\n<summary>Full case, investigators and decision check</summary>\n\n'
+             + f'- [Full case]({root}/CASE_FILE.md)\n' + reports + '\n\n</details>')
+    report = '\n\n'.join([*lines, links]) + '\n'
+    if len(report.encode()) <= REPORT_LIMIT:
+        return report
+    shortened = '\n\n'.join([
+        *introduction,
+        'The complete findings, repairs and investigation obligations are in the full case below.',
+        links,
+    ]) + '\n'
+    if len(shortened.encode()) > REPORT_LIMIT:
+        raise ExaminationError('The public report introduction exceeds its allowance.')
+    return shortened
 
 
 def admitted(directory, repository, number, head, instructions):

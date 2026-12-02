@@ -314,6 +314,22 @@ sys.exit(responses_adapter.main())
         )
         self.assertEqual(commit.returncode, 0, commit.stderr)
 
+    def test_large_findings_remain_in_the_linked_case_not_the_comment(self):
+        from scripts.publish_examination import manuscript
+
+        result, destination = self.examine(tier='triage')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = json.loads((destination / 'case.json').read_text())
+        record['findings'] = [{
+            'id': 'F-1', 'disposition': 'FOLLOW_UP', 'mechanism': '@' * 22000,
+            'sources': ['counter.py:1'],
+        }]
+        report = manuscript(record, 'example/project', 9, 1, ('holmes', 'checker'))
+        self.assertLess(len(report.encode()), 16 * 1024)
+        self.assertIn('Full case', report)
+        self.assertIn('complete findings', report)
+        self.assertEqual(len(record['findings'][0]['mechanism']), 22000)
+
     def test_publisher_reports_a_fixed_refusal_without_repeating_exceptions(self):
         from scripts import publish_examination
         from scripts.examination_process import ExaminationError

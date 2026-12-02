@@ -100,7 +100,9 @@ The Action files the first public case. Continue a published case through the
 previous case and filing account. The filing instrument checks the live head, base,
 title and description before writing, redacts the public material, places the
 testimony in the repository’s evidence branch, and files the public case
-and formal review. A repository rule can still refuse the branch or review.
+and formal review. The comment links the complete case in the evidence branch
+when the findings are too long for its 16 KiB report allowance. A repository
+rule or GitHub's total comment size can still refuse the branch or review.
 
 The examination key is confined to the inquiry step. The filing account token
 is confined to the publication step in a separate runner. The publication job
