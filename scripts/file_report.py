@@ -10,6 +10,7 @@ It fails closed: a credential pattern or an unredacted home path stops it before
 `gh` must be authenticated for the comment; set BAKER_STREET_GH to use another executable.
 """
 import argparse
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import fnmatch
 import hashlib
@@ -22,6 +23,12 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import quote, unquote, urlsplit
+
+if __package__:
+    from . import case_comment, formal_review
+else:
+    import case_comment
+    import formal_review
 
 COMMENT_LIMIT = 65536
 COMMENT_ROLES = ('holmes', 'watson', 'moriarty', 'report')
@@ -131,6 +138,8 @@ def parse_changelog(body):
     for line in lines[lines.index(CHANGELOG_HEADER) + 1:]:
         if not line or re.fullmatch(r'<!-- baker-street:filing:[0-9a-f]{64} -->', line):
             continue
+        if line == '</details>' and case_comment.INTRO_START in body:
+            continue
         if set(line) <= set('|- '):
             continue
         cells = tuple(cell.strip() for cell in re.split(r'(?<!\\)\|', line.strip('|')))
@@ -160,6 +169,14 @@ def cell(text):
     return re.sub(r'(?<!\\)\|', r'\\|', ' '.join(defuse(text).split()))
 
 
+def render_changelog(rows, row, *, collapsed=False):
+    table = '\n'.join([CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
+                      + ['| %s |' % ' | '.join(r) for r in [*rows, tuple(map(cell, row))]])
+    if collapsed:
+        return f'{CHANGELOG_MARK}\n<details>\n<summary>Changelog</summary>\n\n{table}\n\n</details>\n'
+    return f'{CHANGELOG_MARK}\n## Changelog\n\n{table}'
+
+
 def fits(body):
     """Within GitHub's comment limit, counted in UTF-8 bytes: never fewer than characters, so either reading holds."""
     return len(body.encode('utf-8')) < COMMENT_LIMIT
@@ -172,8 +189,7 @@ def render_comment(role, repo, pr, tldr, report, report_url, earlier, rows, row,
     title = 'Baker Street: ' + TITLES.get(role, role)
     tldr, report = defuse(tldr), defuse(report)
     links = '\n'.join('- [%s](%s)' % pair for pair in earlier) or '- none'
-    changelog = '\n'.join([CHANGELOG_MARK, '## Changelog', '', CHANGELOG_HEADER, '| --- | --- | --- | --- | --- |']
-                          + ['| %s |' % ' | '.join(r) for r in list(rows) + [tuple(map(cell, row))]])
+    changelog = render_changelog(rows, row)
     kept = []
     if sections is not None:
         dated = '#### %s\n\n**TL;DR.** %s\n\n[The report](%s), on the evidence branch.' % (
@@ -222,6 +238,134 @@ def git(cwd, *args):
     if done.returncode != 0:
         raise RuntimeError('git %s failed: %s' % (' '.join(args[:2]), done.stderr.strip()))
     return done.stdout
+
+
+def pull_metadata(args):
+    endpoint = f'repos/{args.repo}/pulls/{args.pr}'
+    pull = json.loads(gh('api', endpoint))
+    if pull['head']['sha'] != args.head:
+        raise ValueError('The pull request head changed. Examine the new head before filing.')
+    return pull
+
+
+def git_commit_rows(args, base):
+    if not FULL_ID.fullmatch(base):
+        raise ValueError('The pull request base is not a full Git object ID.')
+    with tempfile.TemporaryDirectory() as tmp:
+        git(tmp, 'init', '-q')
+        git(tmp, 'fetch', '-q', '--no-tags', '--', args.remote,
+            f'refs/pull/{args.pr}/head:refs/review/head', base)
+        if git(tmp, 'rev-parse', 'refs/review/head').strip() != args.head:
+            raise ValueError('The fetched pull request head changed.')
+        lines = git(tmp, 'log', '--reverse', '--topo-order', '--format=%H%x00%cI%x00%s',
+                    f'{base}..{args.head}').splitlines()
+    return [line.split('\x00', 2) for line in lines]
+
+
+def case_context(args):
+    """Read the submitter and the complete commit range at the reviewed head."""
+    pull = pull_metadata(args)
+    endpoint = f'repos/{args.repo}/pulls/{args.pr}/commits?per_page=100'
+    commits = [commit for page in json_values(gh('api', '--paginate', endpoint)) for commit in page]
+    if len(commits) == pull['commits']:
+        rows = [(entry['sha'], entry['commit']['committer']['date'], entry['commit']['message'].partition('\n')[0])
+                for entry in commits]
+    else:
+        rows = git_commit_rows(args, pull['base']['sha'])
+    current = pull_metadata(args)
+    if any(current.get(field) != pull.get(field) for field in ('base', 'body', 'commits', 'title', 'user')):
+        raise ValueError('The pull request changed while its commit timeline was read.')
+    hashes = {row[0] for row in rows}
+    if len(rows) != pull['commits'] or len(hashes) != len(rows) or args.head not in hashes:
+        raise ValueError('The pull request commit timeline is incomplete.')
+    if not all(FULL_ID.fullmatch(sha) for sha in hashes):
+        raise ValueError('The pull request commit timeline contains an invalid object ID.')
+    login = pull['user']['login']
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*(?:\[bot\])?', login):
+        raise ValueError('The pull request submitter has no usable GitHub handle.')
+    info = login, case_text(' '.join(pull['title'].split()), 'pull request title')
+    return info, [(sha, case_comment.utc(stamp), case_text(subject, 'commit subject'))
+                  for sha, stamp, subject in rows]
+
+
+def pull_pages(endpoint):
+    return [item for page in json_values(gh('api', '--paginate', endpoint)) for item in page]
+
+
+def check_formal_basis(args):
+    formal_review.check_basis(pull_metadata(args), args.formal_record[0])
+
+
+def check_formal_review(args):
+    endpoint = f'repos/{args.repo}/pulls/{args.pr}'
+    check_formal_basis(args)
+    _, _, findings = args.formal_record
+    if findings:
+        args.formal_positions = formal_review.check_anchors(findings, pull_pages(endpoint + '/files?per_page=100'))
+    check_formal_basis(args)
+
+
+def existing_formal_review(args, case_url):
+    route = f'repos/{args.repo}/pulls/{args.pr}/reviews'
+    actor = json.loads(gh('api', 'user'))['login']
+    payload, marker = formal_review.payload(args, case_url)
+    _, state = formal_review.EVENTS[args.case_prose.verdict]
+    return formal_review.matching_review(pull_pages(route + '?per_page=100'), actor, marker, payload, state)
+
+
+def check_case_round(args, body):
+    entries = formal_review_case_rounds(body)
+    if not entries or entries[-1][0] != args.round:
+        raise RuntimeError('The formal review was superseded by a later case examination.')
+    verdict = args.case_prose.verdict
+    current_section = body.partition(case_comment.UPDATES_END)[2].lstrip('\n')
+    if (entries[-1][1:3] != (verdict, args.head[:8])
+            or not current_section.startswith(f'## Verdict · `{verdict}`\n')):
+        raise RuntimeError('The current case verdict or head no longer matches this formal review.')
+
+
+def formal_review_case_rounds(body):
+    try:
+        return case_comment.review_entries(parse_changelog(body))
+    except ValueError as error:
+        raise RuntimeError('The case comment has an invalid examination history.') from error
+
+
+def check_published_case_round(args, actor, case_url):
+    endpoint = f'repos/{args.repo}/issues/{args.pr}/comments'
+    cases = [entry for entry in pull_pages(endpoint) if entry.get('html_url') == case_url
+             and entry.get('user', {}).get('login') == actor
+             and marker('report', args.pr) in (entry.get('body') or '')]
+    if len(cases) != 1:
+        raise RuntimeError('The current case comment could not be confirmed before submitting the formal review.')
+    check_case_round(args, cases[0]['body'])
+
+
+def submit_formal_review(args, case_url):
+    check_formal_basis(args)
+    route = f'repos/{args.repo}/pulls/{args.pr}/reviews'
+    actor = json.loads(gh('api', 'user'))['login']
+    payload, marker = formal_review.payload(args, case_url)
+    _, state = formal_review.EVENTS[args.case_prose.verdict]
+    review = existing_formal_review(args, case_url)
+    if review is None:
+        check_published_case_round(args, actor, case_url)
+        check_formal_basis(args)
+        with tempfile.NamedTemporaryFile('w', suffix='.json') as stream:
+            json.dump(payload, stream)
+            stream.flush()
+            try:
+                review = json.loads(gh('api', '-X', 'POST', route, '--input', stream.name))
+            except RuntimeError:
+                review = existing_formal_review(args, case_url)
+                if review is None:
+                    raise
+        if formal_review.matching_review([review], actor, marker, payload, state) is None:
+            raise RuntimeError('GitHub did not confirm the submitted formal review.')
+    if payload['comments']:
+        comments = pull_pages(route + f'/{review["id"]}/comments?per_page=100')
+        formal_review.check_published_comments(comments, payload['comments'], args.head, args.formal_positions)
+    return review['html_url']
 
 
 def regular(path):
@@ -486,8 +630,21 @@ def build_comment(args, branch, files):
         # Only the filer's own marker locates the Changelog; a heading or table quoted in a report cannot.
         raise RuntimeError('the existing %s comment has lost its Changelog marker (%s); restore the marker and the table '
                            'beneath it by hand before filing, or its earlier rows would be lost' % (args.role, CHANGELOG_MARK))
+    prose = getattr(args, 'case_prose', None)
+    if existing and case_comment.INTRO_START in existing['body'] and not prose:
+        raise RuntimeError('This comment requires a --case-post record to preserve its history.')
+    if prose:
+        try:
+            pull, commits = case_context(args)
+            repair_commits = offered_commits(args, prose.repair)
+        except (KeyError, TypeError, ValueError) as error:
+            raise RuntimeError(f'Cannot seal the case timeline: {error}') from error
+    prose_fields = asdict(prose) if prose else {}
+    if prose_fields.get('repair') is None:
+        prose_fields.pop('repair', None)
     identity = json.dumps([args.repo, args.pr, args.role, args.round, args.label, args.head,
                            args.tldr, args.who, args.why,
+                           *([prose_fields] if prose else []),
                            sorted((name, hashlib.sha256(data).hexdigest()) for name, data in files.items())],
                           ensure_ascii=True, separators=(',', ':'))
     filing_mark = '<!-- baker-street:filing:%s -->' % hashlib.sha256(identity.encode('utf-8')).hexdigest()
@@ -495,10 +652,15 @@ def build_comment(args, branch, files):
                            existing['body'] if existing else '', re.MULTILINE)
     if filing_mark in past_marks:
         return existing, existing['body']
-    roles = ('report',) + ARCHIVE_ROLES if args.role == 'report' else (args.role,)
+    roles = (args.role,)
+    if args.role == 'report':
+        roles = (COMMENT_ROLES if prose else roles) + ARCHIVE_ROLES
     pattern = re.compile(r'^round-(\d+)/(?:%s)(?:-[^/]*)?\.md$' % '|'.join(map(re.escape, roles)))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},
                      key=lambda p: (int(pattern.search(p).group(1)), p))
+    if prose:
+        return existing, build_public_case(args, prose, pull, commits, existing, files[current],
+                                           base, current, earlier, [*past_marks, filing_mark], repair_commits)
     row = (datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), args.head[:7],
            'Round %d %s report filed%s' % (args.round, args.role, ' (%s)' % args.label if args.label else ''),
            args.who, args.why)
@@ -510,6 +672,60 @@ def build_comment(args, branch, files):
                                                                    row[0], args.head[:7]),
                           suffix='\n' + '\n'.join(past_marks + [filing_mark]) + '\n')
     return existing, body
+
+
+def offered_commits(args, offer):
+    """Verify the advertised upstream tip and return the ordered, linear repair commits."""
+    if offer is None:
+        return ()
+    endpoint = f'repos/{args.repo}'
+    try:
+        branch = quote(offer.branch, safe='/')
+        ref = json.loads(gh('api', f'{endpoint}/git/ref/heads/{branch}'))['object']
+        if ref['sha'] != offer.head or ref['type'] != 'commit':
+            raise ValueError('The repair branch no longer points to the checked commit.')
+        comparison = json.loads(gh('api', f'{endpoint}/compare/{args.head}...{offer.head}'))
+        commits = comparison['commits']
+        if (comparison['status'] != 'ahead' or comparison['merge_base_commit']['sha'] != args.head
+                or not commits or comparison['ahead_by'] != len(commits)):
+            raise ValueError('The repair branch does not contain a complete repair based on the reviewed head.')
+        parent, result = args.head, []
+        for commit in commits:
+            sha = commit['sha']
+            if not FULL_ID.fullmatch(sha) or [entry['sha'] for entry in commit['parents']] != [parent]:
+                raise ValueError('The repair branch must contain a linear sequence of checked commits.')
+            result.append(sha)
+            parent = sha
+        if parent != offer.head:
+            raise ValueError('The repair branch comparison did not reach the checked tip.')
+        return tuple(result)
+    except (KeyError, TypeError, ValueError) as error:
+        raise RuntimeError(f'Cannot verify the offered repair branch: {error}') from error
+
+
+def build_public_case(args, prose, pull, commits, existing, report, base, current, earlier, marks, repair_commits):
+    body = existing['body'] if existing else ''
+    rows = parse_changelog(body)
+    old_sections = earlier_sections(body) if body and case_comment.INTRO_START not in body else ''
+    row = (datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'), args.head[:8],
+           f'Review {args.round} — {prose.verdict}' + (f'. {args.tldr}' if args.tldr else ''),
+           args.who, args.why)
+    changelog = render_changelog(rows, row, collapsed=True)
+    links = [(f'Round {path.split("/")[0].removeprefix("round-")} · {Path(path).stem}', base + quote(path))
+             for path in earlier]
+    try:
+        result = case_comment.render_case(
+            prose, repo=args.repo, pr=args.pr, pull=pull, commits=commits, marker=marker(args.role, args.pr),
+            row=tuple(map(cell, row)), rows=rows, old_body=body, old_sections=old_sections,
+            report=defuse(report.decode('utf-8')), report_url=base + quote(current), earlier=links,
+            changelog=changelog, suffix='\n' + '\n'.join(marks) + '\n',
+            cherry_pick=repair_commits,
+        )
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
+    if not fits(result):
+        raise RuntimeError('The case exceeds GitHub’s comment limit. Shorten the current report and keep the evidence in the archive.')
+    return result
 
 
 def post_comment(args, branch, files, existing, body):
@@ -524,6 +740,16 @@ def post_comment(args, branch, files, existing, body):
     if stale:
         args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
         existing, body = build_comment(args, branch, files)
+    if getattr(args, 'case_prose', None):
+        try:
+            pull_metadata(args)
+            offered_commits(args, args.case_prose.repair)
+        except (KeyError, TypeError, ValueError) as error:
+            raise RuntimeError(f'Cannot confirm the case head: {error}') from error
+    if getattr(args, 'formal_record', None):
+        check_formal_basis(args)
+    if existing and body == existing['body']:
+        return existing['html_url']
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump({'body': body}, f)
     try:
@@ -544,6 +770,9 @@ def parse(argv):
     p.add_argument('--round', required=True, type=int)
     p.add_argument('--head', required=True, help='full commit ID the report reviewed')
     p.add_argument('--report', required=True, help='the report file')
+    p.add_argument('--archive-only', action='store_true', help='file an investigator’s paper without a comment')
+    p.add_argument('--formal-review', type=Path, help='formal review summary and inline findings JSON')
+    p.add_argument('--case-post', type=Path, help='case prose JSON for the public report comment')
     p.add_argument('--label', help='distinguishes two reports of one role in one round, e.g. first, repairs')
     p.add_argument('--evidence', help='directory of the role\'s evidence: probes, inputs, commands, outputs, tests')
     p.add_argument('--exclude', action='append', default=list(EXCLUDES), help='directory or file name pattern to leave out')
@@ -560,7 +789,13 @@ def parse(argv):
         p.error('--repo must name one repository as owner/name')
     if not FULL_ID.fullmatch(args.head):
         p.error('--head must be a full lowercase commit ID')
-    if args.role in COMMENT_ROLES and not args.tldr:
+    if args.case_post and (args.role != 'report' or args.label):
+        p.error('--case-post requires the unlabelled report role')
+    if args.archive_only and args.role == 'report':
+        p.error('--archive-only is for evidence and investigator papers')
+    if args.formal_review and not args.case_post:
+        p.error('--formal-review requires --case-post')
+    if args.role in COMMENT_ROLES and not (args.archive_only or args.tldr or args.case_post):
         p.error('--tldr is required for role %s' % args.role)
     if args.label is not None and not LABEL.fullmatch(args.label):
         p.error('--label must be letters, digits, spaces, dots, dashes or underscores, start with a letter or digit, '
@@ -591,15 +826,34 @@ def clean_metadata(args, home):
         raise Refused('refusing to publish: a credential or private path was found\n' + '\n'.join(lines))
 
 
+def case_text(text, field):
+    clean = defuse(redact(text, os.environ.get('HOME', '')))
+    if scan(clean):
+        raise ValueError(f'The {field} contains a credential or private path.')
+    return clean
+
+
 def main(argv=None):
     args = parse(argv)
     branch = 'baker-street/pr-%d' % args.pr
+    comments = args.role in COMMENT_ROLES and not args.archive_only
     try:
         clean_metadata(args, os.environ.get('HOME', ''))
+        if args.case_post:
+            prose = case_comment.read_prose(args.case_post)
+            values = {name: case_text(value, name) if isinstance(value, str) else value
+                      for name, value in vars(prose).items() if name != 'repair'}
+            offer = prose.repair
+            if offer:
+                offer = replace(offer, checks=case_text(offer.checks, 'repair checks'))
+            args.case_prose = replace(prose, repair=offer, **values)
+        if args.formal_review:
+            args.formal_record = formal_review.read_record(args.formal_review, case_text, case_comment.unique_fields)
+            check_formal_review(args)
         files, skipped, args.redactions = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
                                  os.environ.get('HOME', ''), args.exclude, args.max_file_bytes,
                                  'https://github.com/%s/blob/%s/' % (args.repo, branch))
-    except Refused as e:
+    except (KeyError, TypeError, OSError, Refused, RuntimeError, ValueError) as e:
         say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     if args.dry_run:
@@ -614,30 +868,49 @@ def main(argv=None):
         for rel in skipped:
             say('  left out (over --max-file-bytes): ' + rel)
         say('\ncommit message:\n' + commit_message(args, files))
-        if args.role not in COMMENT_ROLES:
+        if not comments:
             say('\nwould not post a comment for the %s role on %s#%d' % (args.role, args.repo, args.pr))
             return 0
         try:
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
-        except RuntimeError as e:
+            if args.formal_review:
+                check_case_round(args, body)
+            formal_receipt = existing_formal_review(args, existing['html_url']) if args.formal_review and existing else None
+        except (KeyError, TypeError, RuntimeError, ValueError) as e:
             say('file_report: cannot preview the comment: %s' % masked(e), file=sys.stderr)
             return 2
         say('\nwould %s the %s comment on %s#%d:\n%s' % ('update' if existing else 'post', args.role,
                                                           args.repo, args.pr, body))
+        if formal_receipt:
+            say('would reuse formal review: ' + formal_receipt['html_url'])
+        elif args.formal_review:
+            case_url = existing['html_url'] if existing else '(case comment URL after filing)'
+            payload, _ = formal_review.payload(args, case_url)
+            say('\nwould submit formal review:\n' + json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     try:
-        if args.role in COMMENT_ROLES:
+        if comments:
             # Build the comment before anything is pushed, so a comment that cannot be written stops the filing.
             args.branch_files = sorted(set(branch_listing(args.remote, branch)) | set(files))
             existing, body = build_comment(args, branch, files)
+        if args.formal_review:
+            check_case_round(args, body)
+            check_formal_basis(args)
+            if existing:
+                existing_formal_review(args, existing['html_url'])
         commit = archive(args, files, branch)
         say('archived %d file(s) on %s at %s' % (len(files), branch, commit[:7]))
         for rel in skipped:
             say('left out (over --max-file-bytes): ' + rel)
-        if args.role in COMMENT_ROLES:
-            say('comment: ' + post_comment(args, branch, files, existing, body))
-    except RuntimeError as e:
+        if comments:
+            if args.formal_review:
+                check_formal_basis(args)
+            case_url = post_comment(args, branch, files, existing, body)
+            say('comment: ' + case_url)
+            if args.formal_review:
+                say('formal review: ' + submit_formal_review(args, case_url))
+    except (KeyError, TypeError, RuntimeError, ValueError) as e:
         say('file_report: %s' % masked(e), file=sys.stderr)
         return 2
     return 0

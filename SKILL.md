@@ -260,13 +260,12 @@ Verify evidence links resolve. A concise public summary links or encloses the
 full case. Preserve corrections and redactions; do not invent absent testimony.
 Publish only as authorized.
 
-A review posted to a pull request keeps one top-level report comment and one
-comment for each of Holmes, Watson and Moriarty that has testified. Each is
-edited in place and never posted twice by the filing account. Each role's
-comment carries that role's latest report and links to its earlier ones. The
-report comment shows the latest case and links each round's report, checker,
-blind-pass and case reports. Below them it keeps a dated section for each filing, with each round's TL;DR, stating that round's decision,
-and a link to its report. Earlier sections stay as written.
+A review posted to a pull request keeps one top-level case comment, edited in
+place, and submits one formal review per examination at its examined head.
+Archive the investigators’ papers and link them from the case. Follow
+[the public case post](references/public-case-post.md) for `--case-post`,
+`--formal-review`, and `--archive-only`. Preserve the opening and each
+previous verdict. Anchor actionable inline findings to verified changed lines.
 
 Every report and the investigators' evidence (probes, inputs, commands, outputs
 and any tests Moriarty writes) go on the pull request's evidence branch,
@@ -299,10 +298,10 @@ pushing when another account's comment carries the role's marker; a maintainer m
 delete that comment or edit out its marker first. File all of a review's reports
 from one account. Archive-only roles
 (`checker`, `blind_pass` and `case`) are committed without a comment; the front
-office files its report comment with role `report`. File the round's `checker`,
-`blind_pass` and `case` reports before its `report`, so the report comment links
-them: the case summary under `--role report`, which the comment shows inline, and
-the full case file under `--role case`. Run it with `--dry-run` first when unsure.
+office files its case comment with role `report`. File the round's `checker`,
+`blind_pass` and `case` reports and the investigators’ papers before its
+`report`, so the case links them: the current findings and repairs under `--role report --case-post`, which the
+comment shows inline, and the full case file under `--role case`. Run it with `--dry-run` first when unsure.
 
 File two reports of one role in one round under distinct labels: Watson's first
 deposition with `--label first` and his recall with `--label repairs`, and a
@@ -314,27 +313,26 @@ edits it, but GitHub offers no conditional edit, so overlapping filings can stil
 lose an amendment.
 
 The filer needs Git, an authenticated GitHub CLI, network access, and push
-access to the pull request's repository. Without push access, or without
-authority to push, post the same comments by hand: one report comment and one
-comment for each testifying role, each with its TL;DR and Changelog. Shorten a
-report that will not fit, keep the whole in the case store, and name it as
-withheld. Say that the evidence branch was not written.
+access to the pull request's repository. Without push access, deliver the
+evidence through an authorised location and state that the branch was not
+written. File the case and formal review by hand if authorised. Retain the
+full report in the case store if a summary is needed to fit the comment.
 
 Before using the example, set `REVIEWED_HEAD` to the complete lowercase commit
 ID examined in the case, and substitute the repository and filing particulars.
 
 ```bash
-python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --round 2 \
+python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --archive-only --round 2 \
   --head "$REVIEWED_HEAD" --report MORIARTY.md --evidence evidence/moriarty \
   --tldr "Two of fourteen attacks landed; both repaired." \
   --who "Claude (Opus 5.5)" --why "Round 2 review" --trailer "Agent-Tool: Claude Code"
 ```
 
-Every comment opens with a **TL;DR**: a few lines giving the current verdict,
+When an investigator comment is separately authorised, it opens with a **TL;DR**: a few lines giving the current verdict,
 open findings and what is needed next. Rewrite the TL;DR on every edit so it
 always describes the latest state.
 
-Every comment always ends with a **Changelog** section, a table with one row
+The case comment ends with a **Changelog** section, a table with one row
 per edit, oldest first, and a row appended on every edit:
 
 ```markdown

@@ -52,10 +52,11 @@ class ReportFilingRepairTests(unittest.TestCase):
         for name in ("README.md", "docs/INSTALL.md"):
             with self.subTest(name=name):
                 text = (ROOT / name).read_text()
-                self.assertIn("releases/tag/v3.3.1", text)
+                self.assertIn("releases/tag/v3.4.0", text)
                 self.assertNotIn("releases/tag/v3.3.2", text)
+        self.assertIn("v3.4.0 skill package", (ROOT / "README.md").read_text())
         guide = " ".join((ROOT / "docs/INSTALL.md").read_text().split())
-        self.assertIn("The report filer requires a reviewed source checkout", guide)
+        self.assertIn("The report filer requires an installed or reviewed copy", guide)
 
 
 class ReportFilingIntegrationRepairs(unittest.TestCase):

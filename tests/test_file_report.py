@@ -1,4 +1,5 @@
 """scripts/file_report.py: archive a report on the evidence branch and update its role's comment."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,43 @@ FAKE_GH = textwrap.dedent('''\
     login = os.environ.get('FAKE_GH_LOGIN', 'filer')
     if method == 'GET' and path == 'user':
         print(json.dumps({'login': login}))
+    elif method == 'GET' and ('/git/ref/heads/' in path or '/compare/' in path):
+        snapshot = json.loads(os.environ['FAKE_GH_REPAIR'])
+        print(json.dumps(snapshot['comparison'] if '/compare/' in path else snapshot['ref']))
+    elif '/pulls/' in path and '/reviews' in path:
+        reviews = data.setdefault('reviews', [])
+        if method == 'GET' and '/comments?' in path:
+            rid = int(path.split('/reviews/', 1)[1].split('/', 1)[0])
+            prior = next(review for review in reviews if review['id'] == rid)
+            print(json.dumps([{**comment, 'original_commit_id': prior['commit_id'],
+                               'line': 99 if os.environ.get('FAKE_GH_WRONG_INLINE') else comment['line']}
+                              for comment in prior['comments']]))
+        elif method == 'GET':
+            print(json.dumps(reviews))
+        elif method == 'POST':
+            if os.environ.get('FAKE_GH_REJECT_REVIEW'):
+                sys.exit('the review was refused before submission')
+            states = {'REQUEST_CHANGES': 'CHANGES_REQUESTED', 'APPROVE': 'APPROVED', 'COMMENT': 'COMMENTED'}
+            c = {**inp, 'id': len(reviews)+1, 'user': {'login': login}, 'state': states[inp['event']],
+                 'html_url': 'https://example.test/reviews/%d' % (len(reviews)+1)}
+            reviews.append(c)
+            if os.environ.get('FAKE_GH_LOSE_REVIEW_ACK'):
+                json.dump(data, open(store, 'w'))
+                sys.exit('the review response was lost')
+            print(json.dumps(c))
+        else:
+            sys.exit('unexpected review method')
+    elif method == 'GET' and '/files?' in path:
+        print(json.dumps([{'filename': 'app.txt', 'patch': '@@ -1 +1 @@\\n-old\\n+new'}]))
+    elif method == 'GET' and '/pulls/' in path:
+        snapshot = json.loads(os.environ['FAKE_GH_PULL'])
+        if os.environ.get('FAKE_GH_CHANGE_BODY_AFTER_ARCHIVE') and '/commits?' not in path:
+            import subprocess
+            ref = subprocess.run(['git', '--git-dir', os.environ['FAKE_GH_CHANGE_BODY_AFTER_ARCHIVE'],
+                                  'rev-parse', '--verify', 'refs/heads/baker-street/pr-7'], capture_output=True)
+            if ref.returncode == 0:
+                snapshot['pull']['body'] = 'Changed after the evidence push.'
+        print(json.dumps(snapshot['commits'] if '/commits?' in path else snapshot['pull']))
     elif method == 'GET' and '/issues/comments/' in path:
         cid = int(path.rsplit('/', 1)[1])
         print(json.dumps(next(c for c in data['comments'] if c['id'] == cid)))
@@ -193,6 +231,217 @@ class FilerEndToEndTests(unittest.TestCase):
 
     def comments(self):
         return json.loads(self.store.read_text())['comments'] if self.store.exists() else []
+
+    def case_post(self, verdict='CHANGES_REQUIRED', head=HEAD, update=None, opening='Watson took up the papers.'):
+        self.env['FAKE_GH_PULL'] = json.dumps({
+            'pull': {'head': {'sha': head}, 'user': {'login': 'Contributor'},
+                     'title': 'Correct the notice', 'commits': 1, 'state': 'open',
+                     'base': {'sha': 'e' * 40}, 'body': 'The original description.'},
+            'commits': [{'sha': head, 'commit': {'message': 'Correct the notice',
+                                               'committer': {'date': '2025-01-01T01:00:00Z'}}}],
+        })
+        record = self.report.with_name('case-post.json')
+        record.write_text(json.dumps({
+            'title': 'The Case of the Notice',
+            'opening': opening,
+            'update': update,
+            'verdict': verdict,
+            'closing': 'Holmes put the papers in order.',
+        }))
+        return ('--role', 'report', '--head', head, '--case-post', str(record))
+
+    def test_case_preview_discloses_timeline_and_keeps_remote_untouched(self):
+        result = self.run_filer(*self.case_post(), '--dry-run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Thank you, @Contributor,', result.stdout)
+        self.assertIn('<summary>Commit and review timeline</summary>', result.stdout)
+        self.assertIn('section Author commits', result.stdout)
+        self.assertIn('section Baker Street review', result.stdout)
+        self.assertIn('Review 1 — CHANGES_REQUIRED', result.stdout)
+        self.assertEqual(self.comments(), [])
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+
+    def test_case_revision_keeps_opening_history_and_acknowledges_acceptance(self):
+        initial = self.run_filer(*self.case_post())
+        self.assertEqual(initial.returncode, 0, initial.stderr)
+        [first] = self.comments()
+        self.report.write_text('The particulars of the amended papers.')
+        revised = self.case_post('READY', 'b'*40, 'The visitor returned.', opening='Rewritten opening.')
+        second = self.run_filer(*revised, round_=2)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        [current] = self.comments()
+        self.assertEqual(current['id'], first['id'])
+        self.assertIn('> Watson took up the papers.', current['body'])
+        self.assertNotIn('Rewritten opening.', current['body'])
+        self.assertEqual(file_report.parse_changelog(current['body'])[0],
+                         file_report.parse_changelog(first['body'])[0])
+        self.assertIn('> The visitor returned.', current['body'])
+        self.assertIn('Review 1 — CHANGES_REQUIRED', current['body'])
+        self.assertIn('Review 2 — READY', current['body'])
+        self.assertIn('The particulars of the amended papers.', current['body'])
+        self.assertNotIn('# Moriarty', current['body'])
+        self.assertIn('This review accepts the examined change.', current['body'])
+        self.assertEqual(len(file_report.parse_changelog(current['body'])), 2)
+
+    def formal_review(self, line=1, verdict='CHANGES_REQUIRED'):
+        args = self.case_post(verdict)
+        review = self.report.with_name('formal.json')
+        basis = {'base': 'e' * 40, 'title': 'Correct the notice',
+                 'body_sha256': hashlib.sha256(b'The original description.').hexdigest()}
+        review.write_text(json.dumps({'basis': basis, 'summary': 'Please amend the notice.',
+                                      'comments': [{'path': 'app.txt', 'line': line, 'body': 'Correct the notice.'}]}))
+        return (*args, '--formal-review', str(review))
+
+    def test_formal_review_and_inline_findings_file_once(self):
+        args = self.formal_review()
+        preview = self.run_filer(*args, '--dry-run')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('REQUEST_CHANGES', preview.stdout)
+        self.assertEqual(self.comments(), [])
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+        for _ in range(2):
+            result = self.run_filer(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        [review] = json.loads(self.store.read_text())['reviews']
+        [case] = self.comments()
+        self.assertEqual((review['state'], review['commit_id']), ('CHANGES_REQUESTED', HEAD))
+        self.assertEqual(review['comments'], [{'path': 'app.txt', 'line': 1, 'side': 'RIGHT', 'body': 'Correct the notice.'}])
+        self.assertIn(case['html_url'], review['body'])
+
+    def test_formal_review_recovers_a_submitted_approval_after_a_lost_acknowledgement(self):
+        self.env['FAKE_GH_LOSE_REVIEW_ACK'] = '1'
+        result = self.run_filer(*self.formal_review(verdict='READY'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [review] = json.loads(self.store.read_text())['reviews']
+        self.assertEqual(review['state'], 'APPROVED')
+        self.assertIn(review['html_url'], result.stdout)
+
+    def test_formal_review_refuses_a_changed_description_at_the_same_head(self):
+        args = self.formal_review()
+        snapshot = json.loads(self.env['FAKE_GH_PULL'])
+        snapshot['pull']['body'] = 'A different description at the same head.'
+        self.env['FAKE_GH_PULL'] = json.dumps(snapshot)
+        self.assert_refused_before_writing(self.run_filer(*args), 'description')
+
+    def test_a_description_edit_during_archival_prevents_case_and_review_publication(self):
+        args = self.formal_review()
+        self.env['FAKE_GH_CHANGE_BODY_AFTER_ARCHIVE'] = str(self.remote)
+        result = self.run_filer(*args)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('description', result.stderr)
+        self.assertEqual(self.comments(), [])
+
+    def test_formal_review_checks_the_line_of_the_published_finding(self):
+        self.env['FAKE_GH_WRONG_INLINE'] = '1'
+        result = self.run_filer(*self.formal_review())
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('confirm all inline findings', result.stderr)
+
+    def test_public_case_preserves_two_legacy_filings_in_one_round(self):
+        for label in ('first', 'amended'):
+            self.assertEqual(self.run_filer('--role', 'report', '--label', label).returncode, 0)
+        arguments = self.formal_review()
+        prose_path = Path(arguments[arguments.index('--case-post')+1])
+        prose = json.loads(prose_path.read_text())
+        prose['update'] = 'The author returned with the folio.'
+        prose_path.write_text(json.dumps(prose))
+        result = self.run_filer(*arguments, round_=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [comment] = self.comments()
+        self.assertEqual(len(file_report.parse_changelog(comment['body'])), 3)
+
+    def test_a_superseded_filing_cannot_submit_its_missing_approval(self):
+        original = tuple(self.formal_review(verdict='READY'))
+        prose_path = Path(original[original.index('--case-post')+1])
+        review_path = Path(original[-1])
+        original_prose = prose_path.with_name('round-one-prose.json')
+        original_review = review_path.with_name('round-one-formal.json')
+        original_prose.write_bytes(prose_path.read_bytes())
+        original_review.write_bytes(review_path.read_bytes())
+        original = tuple(str(original_prose) if word == str(prose_path)
+                         else str(original_review) if word == str(review_path) else word for word in original)
+        self.env['FAKE_GH_REJECT_REVIEW'] = '1'
+        self.assertEqual(self.run_filer(*original).returncode, 2)
+        self.env.pop('FAKE_GH_REJECT_REVIEW')
+        updated = self.formal_review()
+        prose = json.loads(prose_path.read_text())
+        prose['update'] = 'The visitor brought a further paper.'
+        prose_path.write_text(json.dumps(prose))
+        self.assertEqual(self.run_filer(*updated, round_=2).returncode, 0)
+        result = self.run_filer(*original)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('superseded', result.stderr)
+        [latest] = json.loads(self.store.read_text())['reviews']
+        self.assertEqual(latest['state'], 'CHANGES_REQUESTED')
+
+    def test_same_round_hand_edit_cannot_change_the_case_under_a_retried_approval(self):
+        args = self.formal_review(verdict='READY')
+        self.env['FAKE_GH_REJECT_REVIEW'] = '1'
+        self.assertEqual(self.run_filer(*args).returncode, 2)
+        self.env.pop('FAKE_GH_REJECT_REVIEW')
+        state = json.loads(self.store.read_text())
+        [comment] = state['comments']
+        original = comment['body']
+        comment['body'] = original.replace('Review 1 — READY.', 'Review 1 — CHANGES_REQUIRED.')
+        self.assertNotEqual(comment['body'], original, 'The fake receipt must contain the changed verdict')
+        self.store.write_text(json.dumps(state))
+        result = self.run_filer(*args)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('verdict or head', result.stderr)
+        self.assertEqual(json.loads(self.store.read_text()).get('reviews', []), [])
+
+    def test_dry_run_refuses_a_conflicting_formal_review_receipt(self):
+        args = self.formal_review()
+        self.assertEqual(self.run_filer(*args).returncode, 0)
+        review_path = Path(args[-1])
+        record = json.loads(review_path.read_text())
+        record['summary'] = 'A different account of the same examination.'
+        review_path.write_text(json.dumps(record))
+        result = self.run_filer(*args, '--dry-run')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('different or dismissed review', result.stderr)
+        self.assertEqual(len(json.loads(self.store.read_text())['reviews']), 1)
+
+    def test_formal_review_refuses_an_unanchored_finding_before_writing(self):
+        self.assert_refused_before_writing(self.run_filer(*self.formal_review(line=2)), 'changed line')
+
+    def test_investigator_paper_can_be_archived_without_a_comment(self):
+        result = self.run_filer('--archive-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('round-1/moriarty.md', self.branch_files())
+        self.assertEqual(self.comments(), [])
+
+    def offer_repair(self, expected_tip='b' * 40):
+        args = self.case_post()
+        tip = 'b' * 40
+        record_path = Path(args[-1])
+        prose = json.loads(record_path.read_text())
+        prose['repair'] = {'branch': 'baker-street/repair-7', 'head': tip, 'checks': 'Targeted tests passed.'}
+        record_path.write_text(json.dumps(prose))
+        self.env['FAKE_GH_REPAIR'] = json.dumps({
+            'ref': {'object': {'type': 'commit', 'sha': expected_tip}},
+            'comparison': {
+                'status': 'ahead', 'merge_base_commit': {'sha': HEAD}, 'ahead_by': 1,
+                'commits': [{'sha': tip, 'parents': [{'sha': HEAD}]}],
+            },
+        })
+        return args
+
+    def test_case_preview_offers_published_repair_and_independent_reproduction(self):
+        result = self.run_filer(*self.offer_repair(), '--dry-run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('git cherry-pick ' + 'b' * 40, result.stdout)
+        self.assertIn('Targeted tests passed.', result.stdout)
+        self.assertIn('Reproduce and repair independently', result.stdout)
+        self.assertEqual(self.comments(), [])
+
+    def test_case_refuses_to_offer_a_repair_whose_branch_moved(self):
+        self.assert_refused_before_writing(self.run_filer(*self.offer_repair(expected_tip='c' * 40)),
+                                           'repair branch')
+
+    def test_case_post_refuses_a_stale_pull_head(self):
+        args = self.case_post(head='b'*40)
+        self.assert_refused_before_writing(self.run_filer(*args, '--head', HEAD), 'pull request head')
 
     def test_first_report_creates_the_orphan_branch_and_the_comment(self):
         r = self.run_filer()
