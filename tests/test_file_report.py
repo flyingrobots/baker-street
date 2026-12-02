@@ -35,6 +35,9 @@ FAKE_GH = textwrap.dedent('''\
     login = os.environ.get('FAKE_GH_LOGIN', 'filer')
     if method == 'GET' and path == 'user':
         print(json.dumps({'login': login}))
+    elif method == 'GET' and ('/git/ref/heads/' in path or '/compare/' in path):
+        snapshot = json.loads(os.environ['FAKE_GH_REPAIR'])
+        print(json.dumps(snapshot['comparison'] if '/compare/' in path else snapshot['ref']))
     elif method == 'GET' and '/pulls/' in path:
         snapshot = json.loads(os.environ['FAKE_GH_PULL'])
         print(json.dumps(snapshot['commits'] if '/commits?' in path else snapshot['pull']))
@@ -246,6 +249,34 @@ class FilerEndToEndTests(unittest.TestCase):
         self.assertNotIn('# Moriarty', current['body'])
         self.assertIn('This review accepts the examined change.', current['body'])
         self.assertEqual(len(file_report.parse_changelog(current['body'])), 2)
+
+    def offer_repair(self, expected_tip='b' * 40):
+        args = self.case_post()
+        tip = 'b' * 40
+        record_path = Path(args[-1])
+        prose = json.loads(record_path.read_text())
+        prose['repair'] = {'branch': 'baker-street/repair-7', 'head': tip, 'checks': 'Targeted tests passed.'}
+        record_path.write_text(json.dumps(prose))
+        self.env['FAKE_GH_REPAIR'] = json.dumps({
+            'ref': {'object': {'type': 'commit', 'sha': expected_tip}},
+            'comparison': {
+                'status': 'ahead', 'merge_base_commit': {'sha': HEAD}, 'ahead_by': 1,
+                'commits': [{'sha': tip, 'parents': [{'sha': HEAD}]}],
+            },
+        })
+        return args
+
+    def test_case_preview_offers_published_repair_and_independent_reproduction(self):
+        result = self.run_filer(*self.offer_repair(), '--dry-run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('git cherry-pick ' + 'b' * 40, result.stdout)
+        self.assertIn('Targeted tests passed.', result.stdout)
+        self.assertIn('Reproduce and repair independently', result.stdout)
+        self.assertEqual(self.comments(), [])
+
+    def test_case_refuses_to_offer_a_repair_whose_branch_moved(self):
+        self.assert_refused_before_writing(self.run_filer(*self.offer_repair(expected_tip='c' * 40)),
+                                           'repair branch')
 
     def test_case_post_refuses_a_stale_pull_head(self):
         args = self.case_post(head='b'*40)

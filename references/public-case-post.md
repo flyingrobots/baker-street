@@ -8,7 +8,7 @@ Use this form for the front-office comment on a pull request. It accompanies the
 
 ## Prepare the particulars
 
-Supply the current, checked findings as Markdown under `--report`. Put the findings that require a repair first. Introduce each with one or two relevant sentences of original late-Victorian pastiche in a blockquote. Italicise narrative and dialogue attribution, leaving quoted speech roman. Follow with the finding, its evidence and the proposed repair. Name the checks that passed, failed, or remained unexamined. On a later round, replace the current findings and repairs, and explicitly acknowledge any earlier repairs now verified. The evidence branch preserves the earlier papers.
+Supply the current, checked findings as Markdown under `--report`. Put the findings that require a repair first. Introduce each with one or two relevant sentences of original late-Victorian pastiche in a blockquote. Give the scene to the investigator credited with the finding. SHA-lock HOLMES distinguishes the evidence from the inference, Watson notices what the reader would do, and Moriarty names the condition that defeats a claim. Credit corroboration where the case records it. Italicise narrative and dialogue attribution, leaving quoted speech roman. Follow with the finding, its evidence and the proposed repair. Name the checks that passed, failed, or remained unexamined. On a later round, replace the current findings and repairs, and explicitly acknowledge any earlier repairs now verified. The evidence branch preserves the earlier papers.
 
 Supply a UTF-8 JSON object under `--case-post`. Give it these fields.
 
@@ -19,11 +19,16 @@ Supply a UTF-8 JSON object under `--case-post`. Give it these fields.
 | `update` | `null` on the first filing. On a later filing, a short return scene grounded in the intervening changes and verified repairs. |
 | `verdict` | The checked canonical case verdict. |
 | `closing` | A fresh closing scene reflecting the current verdict. |
+| `repair` | Optional object with `branch`, its full `head` commit ID, and `checks` describing the observed verification. Omit it when the repair has not been verified and separately published. |
 | `plain` | Optional boolean. When true, use factual, unadorned prose in the opening, update, closing, and findings, as directed by the case’s plain-voice preference. |
 
 _Table 1. The author supplies the particulars. The filer supplies the common form and filing history._
 
 Keep computer terminology outside literary passages. Match the account to the sealed subject and checks, including the title and scope the author actually supplied. Use evidence links which resolve from the filed comment. The filer takes the first-sentence thank-you and handle from pull request metadata. Its note links the exact pull request title. A `READY` closing includes a separate note of acceptance and leaves merging to the reviewer or code owner after all other requirements are met.
+
+## Offer a repair
+
+File a reproduction and proposed repair when the evidence warrants a change. The case gives the submitter directions for repeating the reproduction and making their own repair. When the case contains a verified repair and its publication was separately authorised, include the published upstream branch, its checked tip, and the recorded checks. The filer checks that the branch still names that tip and that its commits form a linear sequence from the reviewed commit. The comment offers those commits in order as an optional cherry-pick. The review still describes the examined PR until the submitter adopts the repair and the resulting head is reviewed.
 
 ## File the examination
 

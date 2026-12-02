@@ -10,6 +10,7 @@ It fails closed: a credential pattern or an unredacted home path stops it before
 `gh` must be authenticated for the comment; set BAKER_STREET_GH to use another executable.
 """
 import argparse
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import fnmatch
 import hashlib
@@ -554,11 +555,15 @@ def build_comment(args, branch, files):
     if prose:
         try:
             pull, commits = case_context(args)
+            repair_commits = offered_commits(args, prose.repair)
         except (KeyError, TypeError, ValueError) as error:
             raise RuntimeError(f'Cannot seal the case timeline: {error}') from error
+    prose_fields = asdict(prose) if prose else {}
+    if prose_fields.get('repair') is None:
+        prose_fields.pop('repair', None)
     identity = json.dumps([args.repo, args.pr, args.role, args.round, args.label, args.head,
                            args.tldr, args.who, args.why,
-                           *([vars(prose)] if prose else []),
+                           *([prose_fields] if prose else []),
                            sorted((name, hashlib.sha256(data).hexdigest()) for name, data in files.items())],
                           ensure_ascii=True, separators=(',', ':'))
     filing_mark = '<!-- baker-street:filing:%s -->' % hashlib.sha256(identity.encode('utf-8')).hexdigest()
@@ -566,13 +571,15 @@ def build_comment(args, branch, files):
                            existing['body'] if existing else '', re.MULTILINE)
     if filing_mark in past_marks:
         return existing, existing['body']
-    roles = ('report',) + ARCHIVE_ROLES if args.role == 'report' else (args.role,)
+    roles = (args.role,)
+    if args.role == 'report':
+        roles = (COMMENT_ROLES if prose else roles) + ARCHIVE_ROLES
     pattern = re.compile(r'^round-(\d+)/(?:%s)(?:-[^/]*)?\.md$' % '|'.join(map(re.escape, roles)))
     earlier = sorted({p for p in args.branch_files if pattern.search(p) and p != current},
                      key=lambda p: (int(pattern.search(p).group(1)), p))
     if prose:
         return existing, build_public_case(args, prose, pull, commits, existing, files[current],
-                                           base, current, earlier, [*past_marks, filing_mark])
+                                           base, current, earlier, [*past_marks, filing_mark], repair_commits)
     row = (datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), args.head[:7],
            'Round %d %s report filed%s' % (args.round, args.role, ' (%s)' % args.label if args.label else ''),
            args.who, args.why)
@@ -586,7 +593,36 @@ def build_comment(args, branch, files):
     return existing, body
 
 
-def build_public_case(args, prose, pull, commits, existing, report, base, current, earlier, marks):
+def offered_commits(args, offer):
+    """Verify the advertised upstream tip and return the ordered, linear repair commits."""
+    if offer is None:
+        return ()
+    endpoint = f'repos/{args.repo}'
+    try:
+        branch = quote(offer.branch, safe='/')
+        ref = json.loads(gh('api', f'{endpoint}/git/ref/heads/{branch}'))['object']
+        if ref['sha'] != offer.head or ref['type'] != 'commit':
+            raise ValueError('The repair branch no longer points to the checked commit.')
+        comparison = json.loads(gh('api', f'{endpoint}/compare/{args.head}...{offer.head}'))
+        commits = comparison['commits']
+        if (comparison['status'] != 'ahead' or comparison['merge_base_commit']['sha'] != args.head
+                or not commits or comparison['ahead_by'] != len(commits)):
+            raise ValueError('The repair branch does not contain a complete repair based on the reviewed head.')
+        parent, result = args.head, []
+        for commit in commits:
+            sha = commit['sha']
+            if not FULL_ID.fullmatch(sha) or [entry['sha'] for entry in commit['parents']] != [parent]:
+                raise ValueError('The repair branch must contain a linear sequence of checked commits.')
+            result.append(sha)
+            parent = sha
+        if parent != offer.head:
+            raise ValueError('The repair branch comparison did not reach the checked tip.')
+        return tuple(result)
+    except (KeyError, TypeError, ValueError) as error:
+        raise RuntimeError(f'Cannot verify the offered repair branch: {error}') from error
+
+
+def build_public_case(args, prose, pull, commits, existing, report, base, current, earlier, marks, repair_commits):
     body = existing['body'] if existing else ''
     rows = parse_changelog(body)
     old_sections = earlier_sections(body) if body and case_comment.INTRO_START not in body else ''
@@ -602,6 +638,7 @@ def build_public_case(args, prose, pull, commits, existing, report, base, curren
             row=tuple(map(cell, row)), rows=rows, old_body=body, old_sections=old_sections,
             report=defuse(report.decode('utf-8')), report_url=base + quote(current), earlier=links,
             changelog=changelog, suffix='\n' + '\n'.join(marks) + '\n',
+            cherry_pick=repair_commits,
         )
     except ValueError as error:
         raise RuntimeError(str(error)) from error
@@ -625,6 +662,7 @@ def post_comment(args, branch, files, existing, body):
     if getattr(args, 'case_prose', None):
         try:
             pull_metadata(args)
+            offered_commits(args, args.case_prose.repair)
         except (KeyError, TypeError, ValueError) as error:
             raise RuntimeError(f'Cannot confirm the case head: {error}') from error
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
@@ -711,10 +749,12 @@ def main(argv=None):
         clean_metadata(args, os.environ.get('HOME', ''))
         if args.case_post:
             prose = case_comment.read_prose(args.case_post)
-            args.case_prose = case_comment.CaseProse(**{
-                name: case_text(value, name) if isinstance(value, str) else value
-                for name, value in vars(prose).items()
-            })
+            values = {name: case_text(value, name) if isinstance(value, str) else value
+                      for name, value in vars(prose).items() if name != 'repair'}
+            offer = prose.repair
+            if offer:
+                offer = replace(offer, checks=case_text(offer.checks, 'repair checks'))
+            args.case_prose = replace(prose, repair=offer, **values)
         files, skipped, args.redactions = collect(Path(args.report), args.evidence, args.role, args.round, args.label,
                                  os.environ.get('HOME', ''), args.exclude, args.max_file_bytes,
                                  'https://github.com/%s/blob/%s/' % (args.repo, branch))

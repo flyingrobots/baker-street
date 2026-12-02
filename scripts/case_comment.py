@@ -8,6 +8,7 @@ from html import escape
 import json
 from pathlib import Path
 import re
+from urllib.parse import quote
 
 
 INTRO_START = '<!-- baker-street:case-intro -->'
@@ -17,6 +18,17 @@ UPDATES_END = '<!-- baker-street:case-updates-end -->'
 VERDICTS = ('READY', 'CHANGES_REQUIRED', 'INVESTIGATION_REQUIRED', 'BLOCKED')
 REVIEW_ROW = re.compile(r'(?:Review|Round) (\d+)(?: — ([A-Z_]+))?')
 MAX_RECORD_BYTES = 32_768
+REPAIR_BRANCH = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]*')
+OBJECT_ID = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
+
+
+@dataclass(frozen=True)
+class RepairOffer:
+    """A separately published and checked repair at its recorded tip."""
+
+    branch: str
+    head: str
+    checks: str
 
 
 @dataclass(frozen=True)
@@ -29,6 +41,7 @@ class CaseProse:
     verdict: str
     closing: str
     plain: bool = False
+    repair: RepairOffer | None = None
 
 
 def read_prose(path: Path) -> CaseProse:
@@ -44,10 +57,11 @@ def read_prose(path: Path) -> CaseProse:
     except (UnicodeError, ValueError) as error:
         raise ValueError('The case prose must be UTF-8 JSON with distinct fields.') from error
     fields = {'title', 'opening', 'update', 'verdict', 'closing'}
-    if not isinstance(record, dict) or set(record) - {'plain'} != fields:
+    if not isinstance(record, dict) or set(record) - {'plain', 'repair'} != fields:
         raise ValueError('The case prose requires title, opening, update, verdict and closing.')
     if not isinstance(record.get('plain', False), bool):
         raise ValueError('The case prose plain field must be a boolean.')
+    repair = record.pop('repair', None)
     for name, value in record.items():
         if name == 'plain':
             continue
@@ -57,8 +71,24 @@ def read_prose(path: Path) -> CaseProse:
             raise ValueError(f'The case prose field {name} must be nonempty text.')
     if len(record['title'].splitlines()) != 1 or record['verdict'] not in VERDICTS:
         raise ValueError('Supply a one-line case title and a canonical verdict.')
-    return CaseProse(**{key: value.strip() if isinstance(value, str) else value
-                       for key, value in record.items()})
+    return CaseProse(repair=read_repair(repair), **{
+        key: value.strip() if isinstance(value, str) else value for key, value in record.items()
+    })
+
+
+def read_repair(record):
+    if record is None:
+        return None
+    if not isinstance(record, dict) or set(record) != {'branch', 'head', 'checks'}:
+        raise ValueError('A repair offer requires branch, head and checks.')
+    if any(not isinstance(value, str) or not value.strip() or '\x00' in value for value in record.values()):
+        raise ValueError('A repair offer requires nonempty text fields.')
+    branch = record['branch']
+    if (not REPAIR_BRANCH.fullmatch(branch) or '..' in branch or branch.endswith('.')
+            or any(not part or part.startswith('.') or part.endswith('.lock') for part in branch.split('/'))
+            or not OBJECT_ID.fullmatch(record['head'])):
+        raise ValueError('Use a repair branch name and its full commit ID.')
+    return RepairOffer(**record)
 
 
 def unique_fields(pairs):
@@ -203,8 +233,33 @@ Read any replay instructions among the exhibits. Exercise the relevant regressio
 {prose.opening if prose.plain else block(prose.opening)}'''
 
 
+def repair_options(offer, *, repo, report_url, cherry_pick):
+    round_url = report_url.rsplit('/', 1)[0].replace('/blob/', '/tree/', 1)
+    parts = ['## Repair options']
+    if offer:
+        branch_ref = quote(offer.branch, safe='/')
+        parts.append(
+            f'<details>\n<summary>Use the offered repair</summary>\n\n'
+            f'A checked repair is available on [`{offer.branch}`](https://github.com/{repo}/tree/{branch_ref}). '
+            'From your own PR branch, fetch the branch and cherry-pick the listed commits in order. '
+            'Run your checks before pushing the amended PR.\n\n'
+            f'Checks recorded for the offer. {offer.checks}\n\n'
+            '```sh\n'
+            f'git fetch https://github.com/{repo}.git refs/heads/{offer.branch} &&\n'
+            f'  git cherry-pick {" ".join(cherry_pick)}\n'
+            '```\n\n</details>'
+        )
+    parts.append(
+        '<details>\n<summary>Reproduce and repair independently</summary>\n\n'
+        f'Open [this examination’s evidence]({round_url}) and use the finding’s reproduction and '
+        'expected result. Make the repair on your own PR branch, then run the regression and the '
+        "repository’s checks. The evidence branch contains the exhibits.\n\n</details>"
+    )
+    return '\n\n'.join(parts)
+
+
 def render_case(prose, *, repo, pr, pull, commits, marker, row, rows, old_body,
-                old_sections, report, report_url, earlier, changelog, suffix):
+                old_sections, report, report_url, earlier, changelog, suffix, cherry_pick=()):
     """Render an in-place case update and preserve the previous opening and rounds."""
     reviews = review_entries([*rows, row])
     if rows and not prose.update:
@@ -233,5 +288,8 @@ def render_case(prose, *, repo, pr, pull, commits, marker, row, rows, old_body,
     record = f'### SHA-lock HOLMES’s verdict record\n\n{history}'
     archive = f'[Current report]({report_url})'
     if links:
-        archive += f'\n\n<details>\n<summary>Earlier reports and decision checks</summary>\n\n{links}\n\n</details>'
-    return '\n\n'.join((top, summary, record, report, archive, bottom))
+        archive += f'\n\n<details>\n<summary>Investigator reports, case files and decision checks</summary>\n\n{links}\n\n</details>'
+    sections = [top, summary, record, report]
+    if prose.verdict != 'READY' or prose.repair:
+        sections.append(repair_options(prose.repair, repo=repo, report_url=report_url, cherry_pick=cherry_pick))
+    return '\n\n'.join([*sections, archive, bottom])
