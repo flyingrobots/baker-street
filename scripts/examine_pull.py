@@ -1,15 +1,17 @@
 """Conduct a bounded Baker Street review of a recorded pull request."""
 
 import argparse
+from datetime import datetime, timezone
 import os
 from pathlib import Path
+import re
 import signal
 import sys
 import time
 
-from . import build_case, build_packet, examination_decision
+from . import build_case, build_packet, examination_decision, ledger
 from .examination_process import ExaminationError, ask
-from .examination_source import REF, admit, digest, limitation, read_bounded
+from .examination_source import REF, admit, digest, limitation, read_bounded, verify_current
 
 DECISIONS = {'READY', 'CHANGES_REQUIRED', 'INVESTIGATION_REQUIRED', 'BLOCKED'}
 ADAPTER_ENV = ('PATH', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'OPENAI_API_KEY',
@@ -90,6 +92,7 @@ class Case:
             'coverage_matrix': [], 'decision': 'INVESTIGATION_REQUIRED',
             'notes': {
                 'scope': self.header['scope'],
+                'freshness': 'Sealed snapshot. Current status requires a fresh readback.',
                 'limitation': limitation(evidence),
                 'phase_receipts': self.phases,
                 'packet_sha256': self.packets,
@@ -128,7 +131,8 @@ class Case:
         reply = fields(self.phase(
             'adjudicate', 'holmes', ASSESS
             + 'Return a JSON object with decision, findings, rulings, summary, title, opening, closing, '
-            + 'coverage_matrix and obligations. Use canonical finding enums and cite concrete sources. '
+            + 'coverage_matrix and obligations. Use finding IDs F-1, F-2, and so on, '
+            + 'canonical finding enums and concrete source citations. '
             + 'An obligation has id, claim, status (HOLDS, FAILS or UNRESOLVED), and evidence. '
             + 'A coverage row has id, disposition (NOT_EXERCISED or INAPPLICABLE), material (boolean), '
             + 'and reason. Account for each row: ' + ', '.join(examination_decision.COVERAGE) + '. '
@@ -140,7 +144,9 @@ class Case:
         if not isinstance(decision, str) or decision not in DECISIONS:
             raise ExaminationError('The proposed decision is not canonical.')
         for finding in reply['findings'] if isinstance(reply['findings'], list) else ():
-            if (not isinstance(finding, dict) or finding.get('disposition') == 'ACCEPTED'
+            if (not isinstance(finding, dict) or not isinstance(finding.get('id'), str)
+                    or not re.fullmatch(r'F-[1-9][0-9]{0,3}', finding['id'])
+                    or finding.get('disposition') == 'ACCEPTED'
                     or 'user_acceptance' in finding or 'EXECUTED' in finding.get('basis', [])
                     or (finding.get('disposition') == 'REQUIRED_REPAIR' and not finding.get('sources'))):
                 raise ExaminationError('The adjudication claimed authority or evidence absent from the commission.')
@@ -210,6 +216,23 @@ class Case:
             self.record['notes'].setdefault('investigations_needed', []).append(reason)
         json_file(self.out / 'case.json', self.record)
         build_case.write_case(self.record, self.out / 'papers')
+        if self.record['notes'].get('checker'):
+            self.record_ledger()
+
+    def record_ledger(self):
+        stamp = datetime.now(timezone.utc).isoformat()
+        with (self.out / 'findings.jsonl').open('xb') as register:
+            for item in self.record['findings']:
+                row = ledger.validate({
+                    'series': self.header['review_series'], 'case_id': self.header['case_id'],
+                    'round': self.header['round'], 'reviewed_head': self.args.head,
+                    'tier': self.args.tier, 'finding_id': item['id'], 'raised_by': 'front_office',
+                    'severity': item['severity'], 'status': item['status'],
+                    'event': 'WITHDRAWN' if item['status'] == 'WITHDRAWN' else 'RAISED',
+                    'disposition': item['disposition'], 'recorded_at': stamp,
+                    'cost': {'elapsed_seconds': 'UNKNOWN', 'tokens': 'UNKNOWN'},
+                })
+                register.write(build_case.canonical(row) + b'\n')
 
 
 def interrupt(_signum, _frame):
@@ -234,6 +257,7 @@ def main():
     parser.add_argument('--adapter')
     parser.add_argument('--adapter-sha')
     parser.add_argument('--adapter-arg', action='append', default=[])
+    parser.add_argument('--verify-current', action='store_true')
     parser.add_argument('--instructions-sha', default='local-packets-by-digest')
     parser.add_argument('--phase-seconds', type=bounded_int(1, 90), default=45)
     parser.add_argument('--total-seconds', type=bounded_int(1, 480), default=240)
@@ -272,6 +296,14 @@ def main():
     except (OSError, ValueError, TypeError, RecursionError, KeyError):
         case.finish('The examination could not establish an admissible record.')
         return 2
+    if args.verify_current:
+        try:
+            verify_current(evidence)
+        except ExaminationError:
+            case.record['notes']['freshness'] = 'Historical or unconfirmed. The final readback could not establish currentness.'
+            case.finish()
+            return 2
+        case.record['notes']['freshness'] = 'GitHub confirmed the same head, base, title and body after the check.'
     case.finish()
     return 0
 

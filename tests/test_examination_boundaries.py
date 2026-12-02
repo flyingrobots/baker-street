@@ -87,6 +87,41 @@ time.sleep(60)
                 except ProcessLookupError:
                     pass
 
+    def test_live_readback_cannot_present_an_amended_snapshot_as_current(self):
+        from scripts.examination_process import ExaminationError
+        from scripts.examination_source import verify_current
+
+        snapshot = json.loads(self.snapshot.read_text())
+        pull = {
+            'state': 'open', 'head': {'sha': HEAD, 'repo': {'full_name': 'example/project'}},
+            'base': {'sha': snapshot['base']}, 'body': snapshot['body'], 'title': snapshot['title'],
+            'changed_files': 1,
+        }
+        verify_current(snapshot, lambda _route: pull)
+        for corrected in (dict(pull, body='Amended text'), dict(pull, state='closed')):
+            with self.assertRaises(ExaminationError):
+                verify_current(snapshot, lambda _route: corrected)
+
+    def test_sealed_case_retains_nonpublic_ledger_rows_without_finding_text(self):
+        from scripts.ledger import validate
+
+        original = self.adapter.read_text()
+        extra = """if request['phase'] == 'adjudicate':
+    reply['decision'] = 'CHANGES_REQUIRED'
+    reply['findings'] = [{'id':'F-1','mechanism':'The count can decrease.',
+                          'severity':'MODERATE','status':'CONFIRMED','basis':['SOURCE'],
+                          'sources':['counter.py:1'],'disposition':'REQUIRED_REPAIR'}]
+"""
+        self.adapter.write_text(original.replace('print(json.dumps(reply))', extra + 'print(json.dumps(reply))'))
+        result, destination = self.examine(tier='triage')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = (destination / 'findings.jsonl').read_text()
+        self.assertNotIn('The count can decrease', rows)
+        row = validate(json.loads(rows))
+        self.assertEqual(row['finding_id'], 'F-1')
+        self.assertEqual(row['reviewed_head'], HEAD)
+        self.assertEqual(row['cost']['tokens'], 'UNKNOWN')
+
     def test_supported_adapter_has_no_tools_and_uses_a_stateless_provider_request(self):
         from scripts.responses_adapter import inquire
 

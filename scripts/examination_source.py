@@ -72,6 +72,18 @@ def particulars(pull, repository, head):
     }
 
 
+def verify_current(snapshot, fetch=api):
+    """Renew the currentness receipt without expanding the examined evidence."""
+    repository, number, head = (snapshot[key] for key in ('repository', 'number', 'head'))
+    check_target(repository, number, head)
+    try:
+        live = particulars(fetch(f'/repos/{repository}/pulls/{number}'), repository, head)
+    except (TypeError, AttributeError, KeyError) as error:
+        raise ExaminationError('GitHub returned unexpected pull request particulars.') from error
+    if any(live[key] != snapshot[key] for key in ('base', 'title', 'body')):
+        raise ExaminationError('The pull request particulars changed after the examination.')
+
+
 def capture(repository, number, head, fetch=api):
     check_target(repository, number, head)
     endpoint = f'/repos/{repository}/pulls/{number}'

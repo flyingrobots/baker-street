@@ -80,7 +80,12 @@ records the unanswered obligation.
 
 A missing or malformed adapter answer leaves an `INVESTIGATION_REQUIRED`
 case when the source was sealed. An obsolete head stops the commission before
-the inquiries begin. On cancellation the examiner kills the owned adapter
+the inquiries begin. The examiner reads back the live particulars after the
+decision check. If it cannot confirm the same particulars, it keeps the sealed
+case with a freshness notice and withholds filing. The artifact includes a
+per-case `findings.jsonl` outside the Git checkout. Preserve it in the
+operator's case store before the artifact expires. Its entries contain
+identifiers and dispositions without finding text. On cancellation the examiner kills the owned adapter
 process group and records an unresolved case where the runner permits orderly
 termination. A cancelled Actions job may stop before the artifact uploads.
 

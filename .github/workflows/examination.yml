@@ -108,6 +108,7 @@ jobs:
         working-directory: agency
         env:
           EXAMINATION_KEY: ${{ secrets.BAKER_STREET_EXAMINATION_KEY }}
+          GH_TOKEN: ${{ github.token }}
           BAKER_STREET_MODEL: ${{ vars.BAKER_STREET_MODEL || 'gpt-4.1-mini' }}
           TARGET_HEAD: ${{ inputs.head }}
           TIER: ${{ inputs.tier }}
@@ -123,7 +124,7 @@ jobs:
           fi
           unset EXAMINATION_KEY
           exec python -m scripts.examine_pull --snapshot "$RUNNER_TEMP/baker-street-source.json" \
-            --head "$TARGET_HEAD" --instructions-sha "$INSTRUCTIONS_SHA" --tier "$TIER" \
+            --head "$TARGET_HEAD" --instructions-sha "$INSTRUCTIONS_SHA" --tier "$TIER" --verify-current \
             --out "$RUNNER_TEMP/baker-street-case" "${arguments[@]}"
       - name: Retain the examination papers
         id: retain
