@@ -373,8 +373,9 @@ its plain-voice provision; its installation ZIP does not include the writing gui
 Moriarty’s brief gives his conditional challenge a distinct manner. When a case
 is posted to a GitHub pull request, the review keeps one report comment, which
 carries the decision of every round, and one comment for each investigator who
-has testified. Each is amended in place, opens with a `TL;DR`, and closes with a
-`Changelog` of its amendments. Every report and the investigators’ evidence are
+has testified. Each is amended in place and closes with a `Changelog`. The
+[public case post](references/public-case-post.md) keeps its original opening,
+shows the commit and review timeline, and names the current repairs. Every report and the investigators’ evidence are
 filed on the pull request’s evidence branch, `baker-street/pr-<N>`, an orphan
 branch that is never merged, by `scripts/file_report.py`. The branch is as
 visible as the repository, so private material is withheld. The filer refuses a

@@ -35,6 +35,9 @@ FAKE_GH = textwrap.dedent('''\
     login = os.environ.get('FAKE_GH_LOGIN', 'filer')
     if method == 'GET' and path == 'user':
         print(json.dumps({'login': login}))
+    elif method == 'GET' and '/pulls/' in path:
+        snapshot = json.loads(os.environ['FAKE_GH_PULL'])
+        print(json.dumps(snapshot['commits'] if '/commits?' in path else snapshot['pull']))
     elif method == 'GET' and '/issues/comments/' in path:
         cid = int(path.rsplit('/', 1)[1])
         print(json.dumps(next(c for c in data['comments'] if c['id'] == cid)))
@@ -193,6 +196,60 @@ class FilerEndToEndTests(unittest.TestCase):
 
     def comments(self):
         return json.loads(self.store.read_text())['comments'] if self.store.exists() else []
+
+    def case_post(self, verdict='CHANGES_REQUIRED', head=HEAD, update=None, opening='Watson took up the papers.'):
+        self.env['FAKE_GH_PULL'] = json.dumps({
+            'pull': {'head': {'sha': head}, 'user': {'login': 'Contributor'},
+                     'title': 'Correct the notice', 'commits': 1},
+            'commits': [{'sha': head, 'commit': {'message': 'Correct the notice',
+                                               'committer': {'date': '2025-01-01T01:00:00Z'}}}],
+        })
+        record = self.report.with_name('case-post.json')
+        record.write_text(json.dumps({
+            'title': 'The Case of the Notice',
+            'opening': opening,
+            'update': update,
+            'verdict': verdict,
+            'closing': 'Holmes put the papers in order.',
+        }))
+        return ('--role', 'report', '--head', head, '--case-post', str(record))
+
+    def test_case_preview_discloses_timeline_and_keeps_remote_untouched(self):
+        result = self.run_filer(*self.case_post(), '--dry-run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Thank you, @Contributor,', result.stdout)
+        self.assertIn('<summary>Commit and review timeline</summary>', result.stdout)
+        self.assertIn('section Author commits', result.stdout)
+        self.assertIn('section Baker Street review', result.stdout)
+        self.assertIn('Review 1 — CHANGES_REQUIRED', result.stdout)
+        self.assertEqual(self.comments(), [])
+        self.assertEqual(git('--git-dir', str(self.remote), 'branch', '--list', 'baker-street/pr-7').strip(), '')
+
+    def test_case_revision_keeps_opening_history_and_acknowledges_acceptance(self):
+        initial = self.run_filer(*self.case_post())
+        self.assertEqual(initial.returncode, 0, initial.stderr)
+        [first] = self.comments()
+        self.report.write_text('The particulars of the amended papers.')
+        revised = self.case_post('READY', 'b'*40, 'The visitor returned.', opening='Rewritten opening.')
+        second = self.run_filer(*revised, round_=2)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        [current] = self.comments()
+        self.assertEqual(current['id'], first['id'])
+        self.assertIn('> Watson took up the papers.', current['body'])
+        self.assertNotIn('Rewritten opening.', current['body'])
+        self.assertEqual(file_report.parse_changelog(current['body'])[0],
+                         file_report.parse_changelog(first['body'])[0])
+        self.assertIn('> The visitor returned.', current['body'])
+        self.assertIn('Review 1 — CHANGES_REQUIRED', current['body'])
+        self.assertIn('Review 2 — READY', current['body'])
+        self.assertIn('The particulars of the amended papers.', current['body'])
+        self.assertNotIn('# Moriarty', current['body'])
+        self.assertIn('This review accepts the examined change.', current['body'])
+        self.assertEqual(len(file_report.parse_changelog(current['body'])), 2)
+
+    def test_case_post_refuses_a_stale_pull_head(self):
+        args = self.case_post(head='b'*40)
+        self.assert_refused_before_writing(self.run_filer(*args, '--head', HEAD), 'pull request head')
 
     def test_first_report_creates_the_orphan_branch_and_the_comment(self):
         r = self.run_filer()

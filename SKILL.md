@@ -262,11 +262,12 @@ Publish only as authorized.
 
 A review posted to a pull request keeps one top-level report comment and one
 comment for each of Holmes, Watson and Moriarty that has testified. Each is
-edited in place and never posted twice by the filing account. Each role's
-comment carries that role's latest report and links to its earlier ones. The
-report comment shows the latest case and links each round's report, checker,
-blind-pass and case reports. Below them it keeps a dated section for each filing, with each round's TL;DR, stating that round's decision,
-and a link to its report. Earlier sections stay as written.
+edited in place and never posted twice. Each role's comment carries the latest report and links its
+earlier reports. For the front-office comment, follow
+[the public case post](references/public-case-post.md) and pass its
+`--case-post` record to the filer. Preserve the opening and append each
+re-examination to the same comment's history. It links each round's report,
+checker, blind-pass and case reports when available.
 
 Every report and the investigators' evidence (probes, inputs, commands, outputs
 and any tests Moriarty writes) go on the pull request's evidence branch,
@@ -301,8 +302,8 @@ from one account. Archive-only roles
 (`checker`, `blind_pass` and `case`) are committed without a comment; the front
 office files its report comment with role `report`. File the round's `checker`,
 `blind_pass` and `case` reports before its `report`, so the report comment links
-them: the case summary under `--role report`, which the comment shows inline, and
-the full case file under `--role case`. Run it with `--dry-run` first when unsure.
+them: the current findings and repairs under `--role report --case-post`, which the
+comment shows inline, and the full case file under `--role case`. Run it with `--dry-run` first when unsure.
 
 File two reports of one role in one round under distinct labels: Watson's first
 deposition with `--label first` and his recall with `--label repairs`, and a
@@ -316,7 +317,7 @@ lose an amendment.
 The filer needs Git, an authenticated GitHub CLI, network access, and push
 access to the pull request's repository. Without push access, or without
 authority to push, post the same comments by hand: one report comment and one
-comment for each testifying role, each with its TL;DR and Changelog. Shorten a
+comment for each testifying role, each with its Changelog. Shorten a
 report that will not fit, keep the whole in the case store, and name it as
 withheld. Say that the evidence branch was not written.
 
@@ -330,11 +331,11 @@ python3 scripts/file_report.py --repo OWNER/REPO --pr 30 --role moriarty --round
   --who "Claude (Opus 5.5)" --why "Round 2 review" --trailer "Agent-Tool: Claude Code"
 ```
 
-Every comment opens with a **TL;DR**: a few lines giving the current verdict,
+Each investigator’s comment opens with a **TL;DR**: a few lines giving the current verdict,
 open findings and what is needed next. Rewrite the TL;DR on every edit so it
 always describes the latest state.
 
-Every comment always ends with a **Changelog** section, a table with one row
+Every comment ends with a **Changelog** section, a table with one row
 per edit, oldest first, and a row appended on every edit:
 
 ```markdown

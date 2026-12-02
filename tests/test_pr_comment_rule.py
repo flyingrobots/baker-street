@@ -68,7 +68,9 @@ class PullRequestPostingRepairTests(unittest.TestCase):
         self.assertIn('`--label repairs`', self.section)
 
     def test_the_report_comment_records_each_round_and_links_every_report(self):
-        self.assertIn("each round's TL;DR, stating that round's decision", self.section)
+        public_form = words('references/public-case-post.md')
+        self.assertIn('keep each prior verdict and changelog row', public_form)
+        self.assertIn('a review entry from every changelog row', public_form)
         self.assertIn("links each round's report, checker, blind-pass and case reports", self.section)
         records = words('references/records.md')
         self.assertIn('links every round\'s checker, blind-pass and case reports', records)
@@ -115,7 +117,7 @@ class PullRequestPostingRecheckTests(unittest.TestCase):
 
     def test_filing_order_and_the_papers_for_report_and_case(self):
         self.assertIn('File the round\'s `checker`, `blind_pass` and `case` reports before its `report`', self.section)
-        self.assertIn('the case summary under `--role report`', self.section)
+        self.assertIn('the current findings and repairs under `--role report --case-post`', self.section)
         self.assertIn('the full case file under `--role case`', self.section)
 
     def test_filings_for_one_pull_request_run_one_at_a_time(self):
