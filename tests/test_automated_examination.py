@@ -239,3 +239,4 @@ class AutomatedExaminationTests(ExaminationFixture, unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         record = json.loads((destination / 'case.json').read_text())
         self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+        self.assertIn('OPENAI_API_KEY', record['notes']['verdict_reason'])

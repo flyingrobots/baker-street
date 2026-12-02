@@ -163,6 +163,9 @@ def main():
     args = parser.parse_args()
     try:
         return publish(args)
+    except ExaminationError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     except (KeyError, OSError, TypeError, ValueError):
         print('The examination could not be admitted for publication.', file=sys.stderr)
         return 2

@@ -293,6 +293,8 @@ def main():
         return 2
     signal.signal(signal.SIGTERM, interrupt)
     try:
+        if not args.adapter and not case.environment.get('OPENAI_API_KEY'):
+            raise ExaminationError('The built-in adapter requires an OPENAI_API_KEY credential.')
         case.conduct()
     except KeyboardInterrupt:
         case.finish('The examination was cancelled before its obligations were completed.')

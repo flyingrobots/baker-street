@@ -1,7 +1,8 @@
 """Exercise the supported host, cancellation record and privileged filing boundary."""
 
 import argparse
-from io import BytesIO
+from contextlib import redirect_stderr
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -312,6 +313,22 @@ sys.exit(responses_adapter.main())
             cwd=self.root, env=environment, capture_output=True, text=True,
         )
         self.assertEqual(commit.returncode, 0, commit.stderr)
+
+    def test_publisher_reports_a_fixed_refusal_without_repeating_exceptions(self):
+        from scripts import publish_examination
+        from scripts.examination_process import ExaminationError
+
+        command = ['publish_examination', '--source', str(self.root), '--repo',
+                   'example/project', '--pr', '9', '--head', HEAD, '--instructions-sha', HEAD]
+        for error, expected in [
+            (ExaminationError('The pull request head changed.'), 'The pull request head changed.'),
+            (ValueError('private fixture details'), 'The examination could not be admitted for publication.'),
+        ]:
+            with self.subTest(error=type(error)), patch.object(sys, 'argv', command), patch.object(
+                publish_examination, 'publish', side_effect=error,
+            ), redirect_stderr(StringIO()) as output:
+                self.assertEqual(publish_examination.main(), 2)
+                self.assertEqual(output.getvalue().strip(), expected)
 
     def test_publication_requires_authority_and_refuses_a_changed_body(self):
         from scripts import case_comment, formal_review
