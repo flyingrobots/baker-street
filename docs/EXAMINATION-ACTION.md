@@ -138,5 +138,6 @@ missing warrant. It returns each assigned ID, a `HOLDS`, `FAILS`, or
 `UNRESOLVED` result and its evidence. A material obligation needing runnable
 verification stays open in this source-only route. The operator can try a local executable with
 `python -m scripts.examine_pull --help`; its adapter arguments belong to the
-local operator. The repository’s tests exercise the open protocol and the
-built-in adapter’s HTTPS request and reply contract with synthetic evidence.
+local operator. The repository’s tests carry a synthetic case through the built-in adapter
+and a controlled HTTPS provider reply. They also exercise the open adapter
+contract. A real provider account and authorised live filing are separate checks.

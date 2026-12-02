@@ -128,6 +128,58 @@ time.sleep(60)
         self.assertEqual(json.loads(wire['input'])['evidence'], request['evidence'])
         self.assertNotIn('synthetic-key', json.dumps(wire))
 
+    def test_supported_adapter_returns_a_complete_canonical_case(self):
+        launcher = self.root / 'provider-seam.py'
+        launcher.write_text("""import io, json, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+from scripts import responses_adapter
+
+class Transport:
+    def __init__(self, host, timeout):
+        assert host == 'api.openai.com'
+
+    def request(self, method, path, payload, headers):
+        assert (method, path) == ('POST', '/v1/responses')
+        wire = json.loads(payload)
+        assert wire['tools'] == [] and not wire['store']
+        request = dict(json.loads(wire['input']), instructions=wire['instructions'])
+        self.answer = subprocess.run(
+            [sys.executable, sys.argv[2], sys.argv[3]],
+            input=json.dumps(request), text=True, capture_output=True, check=True,
+        ).stdout
+
+    def getresponse(self):
+        result = io.BytesIO(json.dumps({
+            'status': 'completed',
+            'output': [{'type': 'message', 'role': 'assistant',
+                        'content': [{'type': 'output_text', 'text': self.answer}]}],
+        }).encode())
+        result.status = 200
+        return result
+
+    def close(self):
+        pass
+
+send = responses_adapter.inquire
+responses_adapter.inquire = lambda request, key, model: send(request, key, model, Transport)
+sys.exit(responses_adapter.main())
+""")
+        with patch.dict(os.environ, {
+            'OPENAI_API_KEY': 'synthetic-key', 'BAKER_STREET_MODEL': 'fixture-model',
+        }):
+            result, destination = self.examine(
+                '--adapter', sys.executable, '--adapter-arg', str(launcher),
+                '--adapter-arg', str(ROOT), '--adapter-arg', str(self.adapter),
+                '--adapter-arg', str(self.transcript), adapter=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        case = json.loads((destination / 'case.json').read_text())
+        self.assertEqual(case['decision'], 'READY')
+        self.assertEqual(case['header']['reviewer_basis'], 'FRESH_AGENT')
+        self.assertEqual(len(case['notes']['phase_receipts']), 6)
+        self.assertIn('decision', case['notes']['decision_checks'])
+        self.assertTrue((destination / 'papers' / 'manifest.json').is_file())
+
     def test_publication_selects_the_artifact_returned_by_the_examine_job(self):
         workflow = (ROOT / '.github/workflows/examination.yml').read_text()
         examination, _, publication = workflow.partition('\n  publish:\n')
