@@ -106,8 +106,9 @@ class Case:
         self.prose = None
 
     def phase(self, phase, role, instruction, **material):
-        allowance = min(self.deadline - time.monotonic(), self.args.phase_seconds)
-        if allowance <= 0:
+        started = time.monotonic()
+        deadline = min(self.deadline, started + self.args.phase_seconds)
+        if deadline <= started:
             raise ExaminationError('The examination exceeded its total time allowance.')
         public_basis = {key: value for key, value in self.header['sealed_basis'].items() if key != 'title'}
         header = dict(self.header, phase=phase, sealed_basis=public_basis)
@@ -120,7 +121,7 @@ class Case:
             'protocol': PROTOCOL, 'phase': phase, 'instructions': instructions,
             'evidence': self.evidence, **material,
         }
-        return ask(self.command, request, allowance, self.environment)
+        return ask(self.command, request, deadline, self.environment)
 
     def keep(self, phase, report):
         testimony = report_text(report)
@@ -306,6 +307,11 @@ def main():
     if args.verify_current:
         try:
             verify_current(evidence)
+        except KeyboardInterrupt:
+            case.record['notes']['freshness'] = 'Historical or unconfirmed. Final readback was cancelled.'
+            case.record['notes']['checked_before_cancellation'] = case.record['decision']
+            case.finish('The examination was cancelled before its currentness was confirmed.')
+            return 130
         except ExaminationError:
             case.record['notes']['freshness'] = 'Historical or unconfirmed. The final readback could not establish currentness.'
             case.finish()

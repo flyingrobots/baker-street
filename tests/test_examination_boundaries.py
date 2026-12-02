@@ -17,6 +17,73 @@ from test_automated_examination import ExaminationFixture, HEAD, ROOT
 
 
 class ExaminationBoundaryTests(ExaminationFixture, unittest.TestCase):
+    def test_an_adapter_that_closes_input_cannot_supply_testimony(self):
+        from scripts.examination_process import ExaminationError, ask
+
+        command = [sys.executable, '-c', 'import os; os.close(0); print("{}")']
+        with self.assertRaisesRegex(ExaminationError, 'closed its input'):
+            ask(command, {'papers': 'a' * (130 * 1024)}, time.monotonic() + 1, os.environ)
+
+    def test_total_deadline_stays_absolute_when_the_adapter_is_launched(self):
+        from scripts.examination_process import ExaminationError, ask
+
+        command = [sys.executable, '-c', 'import sys; sys.stdin.read(); print("{}")']
+        with self.assertRaisesRegex(ExaminationError, 'time allowance'):
+            ask(command, {'papers': 'sealed'}, time.monotonic() - 1, os.environ)
+
+    def test_startup_cancellation_terminates_the_process_it_interrupted(self):
+        from scripts import examination_process, examine_pull
+
+        original = subprocess.Popen
+        children = []
+
+        def launch(*args, **kwargs):
+            process = original(*args, **kwargs)
+            children.append(process)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return process
+
+        def cleanup():
+            for child in children:
+                if child.poll() is None:
+                    examination_process.stop_group(child)
+
+        self.addCleanup(cleanup)
+        old_handler = signal.signal(signal.SIGTERM, examine_pull.interrupt)
+        self.addCleanup(signal.signal, signal.SIGTERM, old_handler)
+        with patch.object(examination_process.subprocess, 'Popen', side_effect=launch):
+            with self.assertRaises(KeyboardInterrupt):
+                examination_process.ask(
+                    [sys.executable, '-c', 'import time; time.sleep(60)'],
+                    {'papers': 'sealed'}, time.monotonic() + 4, os.environ,
+                )
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].poll())
+
+    def test_cancelled_final_readback_keeps_the_completed_examination(self):
+        from scripts import examine_pull
+
+        destination = self.root / 'cancelled-readback'
+        command = [
+            'examine_pull', '--snapshot', str(self.snapshot), '--out', str(destination),
+            '--head', HEAD, '--tier', 'triage', '--verify-current',
+            '--adapter', sys.executable, '--adapter-arg', str(self.adapter),
+            '--adapter-arg', str(self.transcript),
+        ]
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        with patch.object(sys, 'argv', command), patch.object(
+            examine_pull, 'verify_current', side_effect=KeyboardInterrupt,
+        ):
+            try:
+                result = examine_pull.main()
+            except KeyboardInterrupt:
+                self.fail('The interrupted readback escaped without a retained case.')
+            self.assertEqual(result, 130)
+        record = json.loads((destination / 'case.json').read_text())
+        self.assertEqual(record['decision'], 'INVESTIGATION_REQUIRED')
+        self.assertIn('cancelled', record['notes']['freshness'])
+        self.assertTrue((destination / 'testimony/checker.md').is_file())
+
     def test_capture_rejects_a_description_edited_during_collection(self):
         from scripts.examination_process import ExaminationError
         from scripts.examination_source import capture

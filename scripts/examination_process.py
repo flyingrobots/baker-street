@@ -1,5 +1,6 @@
 """Run a trusted adapter with bounded pipes and a private POSIX process group."""
 
+from contextlib import contextmanager
 import json
 import os
 import selectors
@@ -66,8 +67,8 @@ def exchange(process, payload, deadline):
                         pending = pending[os.write(fd, pending[:4096]):]
                     except BlockingIOError:
                         continue
-                    except BrokenPipeError:
-                        pending = pending[len(pending):]
+                    except BrokenPipeError as error:
+                        raise ExaminationError('The adapter closed its input before receiving the commission.') from error
                     if not pending:
                         selector.unregister(fd)
                         process.stdin.close()
@@ -90,18 +91,49 @@ def exchange(process, payload, deadline):
     return bytes(response)
 
 
-def ask(command, request, timeout, environment):
-    """Exchange one JSON document with a fresh adapter process."""
+@contextmanager
+def defer_startup_interrupts():
+    """Wait to raise an interrupt until the spawned process has an owner."""
+    interrupted = False
+    handlers = {}
+
+    def defer(_signum, _frame):
+        nonlocal interrupted
+        interrupted = True
+
+    def restore():
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
+
+    def arm():
+        restore()
+        if interrupted:
+            raise KeyboardInterrupt
+
+    try:
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            handlers[signum] = signal.signal(signum, defer)
+        yield arm
+    finally:
+        restore()
+
+
+def ask(command, request, deadline, environment):
+    """Exchange one JSON document with a fresh adapter process before a fixed deadline."""
     payload = json.dumps(request, ensure_ascii=True, allow_nan=False).encode()
     if len(payload) > REQUEST_LIMIT:
         raise ExaminationError('The commission exceeded its request allowance.')
+    if time.monotonic() >= deadline:
+        raise ExaminationError('The examination exceeded its time allowance.')
     try:
-        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, start_new_session=True,
-                              env=environment) as process:
-            try:
-                return decode(exchange(process, payload, time.monotonic() + timeout))
-            finally:
-                stop_group(process)
+        with defer_startup_interrupts() as arm:
+            with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, start_new_session=True,
+                                  env=environment) as process:
+                try:
+                    arm()
+                    return decode(exchange(process, payload, deadline))
+                finally:
+                    stop_group(process)
     except OSError as error:
         raise ExaminationError('The trusted adapter could not be started or read.') from error
