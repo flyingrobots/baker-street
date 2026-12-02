@@ -43,9 +43,17 @@ def manuscript(record, repository, number, round_, names):
         if finding['sources']:
             lines.append('  ' + literal(', '.join(finding['sources'])))
     root = f'https://github.com/{repository}/blob/baker-street/pr-{number}/round-{round_}/evidence/report'
+    repairs = notes.get('repair_menu', [])
+    if record['path_to_ready']:
+        lines.append('Findings to resolve: ' + literal(', '.join(record['path_to_ready'])))
+    if notes.get('investigations_needed'):
+        lines.append('## Further examination')
+        lines.extend('- ' + literal(item) for item in notes['investigations_needed'])
+    if repairs:
+        lines.append('The proposed repairs and acceptance checks are in the full case.')
     reports = '\n'.join(f'- [{name.capitalize()}]({root}/{name}.md)' for name in names)
-    lines.append('<details>\n<summary>Investigators and decision check</summary>\n\n'
-                 + reports + '\n\n</details>')
+    lines.append('<details>\n<summary>Full case, investigators and decision check</summary>\n\n'
+                 + f'- [Full case]({root}/CASE_FILE.md)\n' + reports + '\n\n</details>')
     return '\n\n'.join(lines) + '\n'
 
 
@@ -110,6 +118,9 @@ def publish(args, fetch=capture, file_papers=file_report.main):
             if notes.get('testimony_sha256', {}).get(phase) != digest(text):
                 raise ExaminationError('A testimony differs from its recorded receipt.')
             (testimony / (phase + '.md')).write_text(literal(text) + '\n', encoding='utf-8')
+        canonical_case = build_case.render(record)['CASE_FILE.md']
+        public_case = file_report.case_text(canonical_case, 'full case')
+        (testimony / 'CASE_FILE.md').write_text(public_case, encoding='utf-8')
         report = directory / 'report.md'
         report.write_text(manuscript(record, args.repo, args.pr, args.round, reports), encoding='utf-8')
         prose = directory / 'prose.json'

@@ -181,6 +181,10 @@ time.sleep(60)
             self.assertIn('body_sha256', formal['basis'])
             self.assertIn('--case-post', command)
             self.assertNotIn('--dry-run', command)
+            report = Path(command[command.index('--report') + 1]).read_text()
+            evidence = Path(command[command.index('--evidence') + 1])
+            self.assertIn('/round-1/evidence/report/CASE_FILE.md', report)
+            self.assertIn('Decision: READY.', (evidence / 'CASE_FILE.md').read_text())
             return 0
 
         self.assertEqual(publish(args, fetch, check_filing), 0)
